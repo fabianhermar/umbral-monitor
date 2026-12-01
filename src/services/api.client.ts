@@ -21,6 +21,7 @@
 
 import { STORAGE_KEYS } from "../constants/storage";
 import type {
+  AudienceResponse,
   DemoProbeResult,
   IncidentFilters,
   IncidentItem,
@@ -29,7 +30,9 @@ import type {
   OverviewResponse,
   SecurityResponse,
   SiteDeepDiagnostics,
+  SpeedInsightsResponse,
   UptimePoint,
+  VitalsDeviceFilter,
 } from "../types/dashboard.types";
 
 export function getSavedApiKey(): string {
@@ -128,6 +131,22 @@ export function fetchUptime(siteId?: string, hours = 24): Promise<{ checks: Upti
   const params = new URLSearchParams({ hours: String(hours) });
   if (siteId && siteId !== "all") params.set("siteId", siteId);
   return apiFetch<{ checks: UptimePoint[] }>(`/api/dashboard/uptime?${params.toString()}`);
+}
+
+export function fetchAudience(siteId?: string, hours = 24): Promise<AudienceResponse> {
+  const params = new URLSearchParams({ hours: String(hours) });
+  if (siteId && siteId !== "all") params.set("siteId", siteId);
+  return apiFetch<AudienceResponse>(`/api/dashboard/analytics?${params.toString()}`);
+}
+
+export function fetchSpeedInsights(
+  siteId?: string,
+  hours = 24,
+  device: VitalsDeviceFilter = "all"
+): Promise<SpeedInsightsResponse> {
+  const params = new URLSearchParams({ hours: String(hours), device });
+  if (siteId && siteId !== "all") params.set("siteId", siteId);
+  return apiFetch<SpeedInsightsResponse>(`/api/dashboard/vitals?${params.toString()}`);
 }
 
 export function triggerManualCheck(): Promise<{

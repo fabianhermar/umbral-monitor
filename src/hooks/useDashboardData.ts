@@ -24,9 +24,11 @@ import { AUTO_REFRESH_INTERVAL_MS } from "../constants/storage";
 import {
   bulkUpdateIncidentStatus,
   clearSavedApiKey,
+  fetchAudience,
   fetchIncidents,
   fetchOverview,
   fetchSecurity,
+  fetchSpeedInsights,
   fetchUptime,
   setSavedApiKey,
   setSiteMaintenanceMute,
@@ -35,18 +37,24 @@ import {
   updateIncidentStatus,
 } from "../services/api.client";
 import type {
+  AudienceResponse,
   IncidentFilters,
   IncidentItem,
   IncidentStatus,
   OverviewResponse,
   SecurityResponse,
   SiteSummary,
+  SpeedInsightsResponse,
   UptimePoint,
+  VitalsDeviceFilter,
 } from "../types/dashboard.types";
 
 export function useDashboardData() {
   const [selectedSiteId, setSelectedSiteId] = useState<string>("all");
   const [uptimeHours, setUptimeHours] = useState<number>(24);
+  const [audienceHours, setAudienceHours] = useState<number>(24);
+  const [vitalsHours, setVitalsHours] = useState<number>(24);
+  const [vitalsDevice, setVitalsDevice] = useState<VitalsDeviceFilter>("all");
   const [filters, setFilters] = useState<IncidentFilters>({
     status: "active",
     category: "all",
@@ -54,6 +62,8 @@ export function useDashboardData() {
   });
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
+  const [audience, setAudience] = useState<AudienceResponse | null>(null);
+  const [speedInsights, setSpeedInsights] = useState<SpeedInsightsResponse | null>(null);
   const [incidents, setIncidents] = useState<IncidentItem[]>([]);
   const [security, setSecurity] = useState<SecurityResponse | null>(null);
   const [uptimeChecks, setUptimeChecks] = useState<UptimePoint[]>([]);
@@ -71,8 +81,11 @@ export function useDashboardData() {
       if (!silent) setRefreshing(true);
       setErrorMessage(null);
       try {
-        const [ov, incRes, secRes, upRes] = await Promise.all([
-          fetchOverview(),
+        // Primero verificar sesión con /overview para evitar ráfagas de 401 antes del login
+        const ov = await fetchOverview();
+        const [audRes, vitRes, incRes, secRes, upRes] = await Promise.all([
+          fetchAudience(selectedSiteId, audienceHours),
+          fetchSpeedInsights(selectedSiteId, vitalsHours, vitalsDevice),
           fetchIncidents({
             siteId: selectedSiteId,
             status: filters.status,
@@ -83,6 +96,8 @@ export function useDashboardData() {
           fetchUptime(selectedSiteId, uptimeHours),
         ]);
         setOverview(ov);
+        setAudience(audRes);
+        setSpeedInsights(vitRes);
         setIncidents(incRes.incidents);
         setSecurity(secRes);
         setUptimeChecks(upRes.checks);
@@ -99,7 +114,16 @@ export function useDashboardData() {
         setRefreshing(false);
       }
     },
-    [selectedSiteId, filters.status, filters.category, filters.severity, uptimeHours]
+    [
+      selectedSiteId,
+      filters.status,
+      filters.category,
+      filters.severity,
+      uptimeHours,
+      audienceHours,
+      vitalsHours,
+      vitalsDevice,
+    ]
   );
 
   useEffect(() => {
@@ -192,9 +216,17 @@ export function useDashboardData() {
     setSelectedSiteId,
     uptimeHours,
     setUptimeHours,
+    audienceHours,
+    setAudienceHours,
+    vitalsHours,
+    setVitalsHours,
+    vitalsDevice,
+    setVitalsDevice,
     filters,
     patchFilters,
     overview,
+    audience,
+    speedInsights,
     incidents,
     security,
     uptimeChecks,

@@ -12,11 +12,10 @@
  */
 
 /**
- * ============================================================================
- * Hook `useKeyboardShortcuts` — Atajos Globales de Productividad
- * ============================================================================
- *  - `ESC`: cierra paneles deslizantes y modales abiertos.
- *  - `?`: abre/cierra el manual de referencia de métricas.
+ * Atajos globales:
+ *  - `Ctrl/⌘ + K`: abre o cierra la paleta de comandos (también desde inputs).
+ *  - `Esc`: cierra paneles, modales y la paleta.
+ *  - `?`: abre o cierra la guía de métricas.
  *  - `R`: refresca los datos del observatorio.
  */
 
@@ -26,21 +25,28 @@ interface ShortcutHandlers {
   onEscape: () => void;
   onToggleGlossary: () => void;
   onRefresh: () => void;
+  onToggleCommandPalette: () => void;
 }
 
 export function useKeyboardShortcuts({
   onEscape,
   onToggleGlossary,
   onRefresh,
+  onToggleCommandPalette,
 }: ShortcutHandlers): void {
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        onToggleCommandPalette();
+        return;
+      }
+
       if (e.key === "Escape") {
         onEscape();
         return;
       }
 
-      // No interceptar teclas mientras el usuario escribe en un input/select/textarea
       const target = e.target;
       if (
         target instanceof HTMLInputElement ||
@@ -52,12 +58,12 @@ export function useKeyboardShortcuts({
 
       if (e.key === "?") {
         onToggleGlossary();
-      } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey) {
+      } else if ((e.key === "r" || e.key === "R") && !e.metaKey && !e.ctrlKey && !e.altKey) {
         onRefresh();
       }
     }
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onEscape, onToggleGlossary, onRefresh]);
+  }, [onEscape, onToggleGlossary, onRefresh, onToggleCommandPalette]);
 }

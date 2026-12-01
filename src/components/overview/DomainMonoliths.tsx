@@ -12,17 +12,24 @@
  */
 
 /**
- * ============================================================================
- * Componente de Vista General — `DomainMonoliths`
- * ============================================================================
- * Muestra cada uno de tus dominios permitidos como un módulo instrumental con
- * tira de 24 pulsos, métricas tabulares y conectores Cloudflare/Vercel.
+ * Tarjeta principal de sitios monitorizados (`DomainMonoliths`).
+ * Muestra el estado en vivo de cada dominio en lista blanca, su tira de 24
+ * chequeos cronológicos, higiene de cabeceras, presupuesto SLA y acciones
+ * operativas directas (Diagnóstico DNS/SSL y silencio de mantenimiento 1h).
  */
 
-import { ArrowUpRight, BellOff, BellRing, Shield, ShieldAlert, Stethoscope } from "lucide-react";
-import type { SiteOperationalStatus, SiteSummary } from "../../types/dashboard.types";
+import {
+  ArrowUpRight,
+  BellOff,
+  BellRing,
+  FilterX,
+  Stethoscope,
+} from "lucide-react";
+import { getSiteStatusMeta } from "../../constants/status-meta";
+import type { SiteSummary } from "../../types/dashboard.types";
 import { formatRelativeTime } from "../../utils/formatters";
 import { InfoTip } from "../ui/InfoTip";
+import { Badge, Button, Card, CardHeader, StatusDot, cx } from "../ui/primitives";
 
 interface DomainMonolithsProps {
   sites: SiteSummary[];
@@ -32,21 +39,6 @@ interface DomainMonolithsProps {
   onToggleMuteSite: (site: SiteSummary) => void;
 }
 
-const STATUS_META: Record<
-  SiteOperationalStatus,
-  { label: string; color: string; bg: string }
-> = {
-  up: { label: "OPERATIVO", color: "var(--signal-mint)", bg: "var(--signal-mint-soft)" },
-  degraded: { label: "DEGRADADO", color: "var(--signal-ochre)", bg: "var(--signal-ochre-soft)" },
-  down: { label: "CAÍDO", color: "var(--signal-crimson)", bg: "var(--signal-crimson-soft)" },
-  under_attack: {
-    label: "BAJO ATAQUE",
-    color: "var(--signal-vermilion)",
-    bg: "var(--signal-vermilion-soft)",
-  },
-  unknown: { label: "SIN SEÑAL", color: "var(--ink-muted)", bg: "var(--bg-inset)" },
-};
-
 export function DomainMonoliths({
   sites,
   selectedSiteId,
@@ -55,270 +47,241 @@ export function DomainMonoliths({
   onToggleMuteSite,
 }: DomainMonolithsProps) {
   return (
-    <section className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <span className="font-mono text-[10px] tracking-[0.18em] text-[var(--ink-muted)] uppercase">
-            01 // DOMINIOS PERMITIDOS
+    <Card className="overflow-hidden">
+      <CardHeader
+        title={
+          <span className="inline-flex items-center gap-1.5">
+            Sitios vigilados
+            <InfoTip glossaryKey="allowlist-strict" align="left" />
           </span>
-          <h2 className="mt-0.5 text-base font-semibold tracking-tight text-[var(--ink-primary)]">
-            Módulos de Vigilancia Propios
-          </h2>
-        </div>
-        <span className="font-mono text-[11px] text-[var(--ink-muted)]">
-          config/sites.config.ts
-        </span>
-      </div>
+        }
+        description="Selecciona un dominio para acotar todas las métricas, o ejecuta diagnóstico profundo DNS/SSL."
+        action={
+          selectedSiteId !== "all" ? (
+            <Button variant="ghost" size="sm" onClick={() => onSelectSite("all")}>
+              <FilterX className="h-3.5 w-3.5" />
+              Mostrar todos ({sites.length})
+            </Button>
+          ) : (
+            <span className="font-mono text-xs text-ink-3">{sites.length} dominio(s)</span>
+          )
+        }
+      />
 
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {sites.map((site, index) => {
-          const st = STATUS_META[site.status] ?? STATUS_META.unknown;
+      <div className="divide-y divide-line">
+        {sites.map((site) => {
+          const st = getSiteStatusMeta(site.status);
           const isSelected = selectedSiteId === site.id;
+          const hdrTone =
+            site.securityScore >= 100
+              ? "text-ok"
+              : site.securityScore >= 75
+                ? "text-warn"
+                : "text-crit";
 
           return (
             <article
               key={site.id}
               onClick={() => onSelectSite(isSelected ? "all" : site.id)}
-              className={`umbral-panel umbral-panel-interactive animate-fade-up cursor-pointer rounded-2xl p-5 ${
-                isSelected ? "ring-1 ring-[var(--signal-vermilion)]" : ""
-              }`}
-              style={{ animationDelay: `${index * 60}ms` }}
+              className={cx(
+                "cursor-pointer px-5 py-4 transition-colors",
+                isSelected ? "bg-hover/70" : "hover:bg-hover/40"
+              )}
             >
-              <div className="flex items-start justify-between gap-3">
+              {/* Fila superior: identidad, estado y uptime */}
+              <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] tracking-[0.18em] text-[var(--ink-muted)]">
-                      NODE_{String(index + 1).padStart(2, "0")}
-                    </span>
-                    <span
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider"
-                      style={{ color: st.color, backgroundColor: st.bg }}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full ${
-                          site.status === "down" || site.status === "under_attack"
-                            ? "animate-pulse"
-                            : ""
-                        }`}
-                        style={{ backgroundColor: st.color }}
-                      />
-                      {st.label}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <StatusDot
+                      tone={st.tone}
+                      pulse={site.status === "down" || site.status === "under_attack"}
+                    />
+                    <h3 className="text-sm font-semibold text-ink">{site.name}</h3>
+                    <Badge tone={st.tone}>{st.label}</Badge>
                     <InfoTip glossaryKey={`status-${site.status}`} align="left" />
+                    {isSelected && <Badge tone="info">Filtrando vista</Badge>}
+                    {site.mutedUntil && (
+                      <Badge tone="warn" title="Alertas push silenciadas temporalmente">
+                        Silenciado
+                      </Badge>
+                    )}
                   </div>
 
-                  <h3 className="mt-2 text-lg font-semibold tracking-tight text-[var(--ink-primary)]">
-                    {site.name}
-                  </h3>
-
-                  <a
-                    href={site.checkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={(e) => e.stopPropagation()}
-                    className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs text-[var(--ink-secondary)] transition hover:text-[var(--signal-vermilion)]"
-                  >
-                    {site.domain}
-                    <ArrowUpRight className="h-3.5 w-3.5" />
-                  </a>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-ink-3">
+                    <a
+                      href={site.checkUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="inline-flex items-center gap-1 font-mono text-ink-2 transition-colors hover:text-ink"
+                    >
+                      {site.domain}
+                      <ArrowUpRight className="h-3 w-3 text-ink-3" />
+                    </a>
+                    <span>·</span>
+                    <span>Último chequeo {formatRelativeTime(site.lastCheckedAt)}</span>
+                    {site.lastStatusCode !== null && (
+                      <>
+                        <span>·</span>
+                        <span className="font-mono">HTTP {site.lastStatusCode}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
 
-                <div className="text-right">
-                  <div className="font-mono text-xl font-semibold text-[var(--ink-primary)] tabular-nums">
-                    {site.uptime24h !== null ? `${site.uptime24h}%` : "—"}
-                  </div>
-                  <div className="font-mono text-[10px] text-[var(--ink-muted)]">
-                    {formatRelativeTime(site.lastCheckedAt)}
-                  </div>
+                <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => onInspectSite(site)}
+                    title="Inspeccionar DNS, redirección HTTPS y 7 cabeceras en vivo"
+                  >
+                    <Stethoscope className="h-3.5 w-3.5 text-info" />
+                    Diagnóstico
+                  </Button>
+
+                  <Button
+                    variant={site.mutedUntil ? "secondary" : "ghost"}
+                    size="sm"
+                    onClick={() => onToggleMuteSite(site)}
+                    className={cx(site.mutedUntil && "border-warn/40 text-warn")}
+                    title="Silenciar o reanudar notificaciones push por 1 hora"
+                  >
+                    {site.mutedUntil ? (
+                      <>
+                        <BellOff className="h-3.5 w-3.5" />
+                        Reanudar
+                      </>
+                    ) : (
+                      <>
+                        <BellRing className="h-3.5 w-3.5" />
+                        Silenciar 1h
+                      </>
+                    )}
+                  </Button>
                 </div>
               </div>
 
-              {/* Tira de 24 pulsos */}
-              <div className="mt-4">
-                <div className="umbral-inset rounded-xl p-2.5">
-                  <div className="flex h-8 items-end gap-[3px]">
-                    {Array.from({ length: 24 }).map((_, i) => {
-                      const point = site.recentBars[i - (24 - site.recentBars.length)];
-                      if (!point) {
-                        return (
-                          <div
-                            key={i}
-                            className="h-3 flex-1 rounded-[2px] bg-[var(--border-subtle)]"
-                            title="Sin muestra"
-                          />
-                        );
-                      }
-                      const barColor = !point.ok
-                        ? "var(--signal-crimson)"
-                        : point.latencyMs > 2000
-                          ? "var(--signal-ochre)"
-                          : "var(--signal-mint)";
-                      const heightPct = !point.ok
-                        ? 100
-                        : Math.min(100, Math.max(32, Math.round((point.latencyMs / 2500) * 100)));
+              {/* Tira cronológica de 24 pulsos */}
+              <div className="mt-3.5 rounded-lg border border-line bg-inset px-3 py-2">
+                <div className="flex h-6 items-end gap-[3px]">
+                  {Array.from({ length: 24 }).map((_, i) => {
+                    const point = site.recentBars[i - (24 - site.recentBars.length)];
+                    if (!point) {
                       return (
                         <div
                           key={i}
-                          className="flex-1 rounded-[2px] transition-opacity hover:opacity-75"
-                          style={{ height: `${heightPct}%`, backgroundColor: barColor }}
-                          title={`${new Date(point.checkedAt).toLocaleTimeString("es-MX")} · HTTP ${point.statusCode ?? "ERR"} · ${point.latencyMs} ms`}
+                          className="h-2.5 flex-1 rounded-[2px] bg-line-strong/60"
+                          title="Sin muestra registrada"
                         />
                       );
-                    })}
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-between font-mono text-[9px] tracking-wider text-[var(--ink-muted)] uppercase">
-                    <span className="inline-flex items-center gap-1">
-                      -24 pulsos
-                      <InfoTip glossaryKey="signal-strip" align="left" />
+                    }
+                    const barColor = !point.ok
+                      ? "var(--signal-crimson)"
+                      : point.latencyMs > 2000
+                        ? "var(--signal-ochre)"
+                        : "var(--signal-mint)";
+                    const heightPct = !point.ok
+                      ? 100
+                      : Math.min(100, Math.max(36, Math.round((point.latencyMs / 2500) * 100)));
+                    return (
+                      <div
+                        key={i}
+                        className="flex-1 rounded-[2px] transition-opacity hover:opacity-75"
+                        style={{ height: `${heightPct}%`, backgroundColor: barColor }}
+                        title={`${new Date(point.checkedAt).toLocaleTimeString("es-MX")} · HTTP ${point.statusCode ?? "ERR"} · ${point.latencyMs} ms`}
+                      />
+                    );
+                  })}
+                </div>
+                <div className="mt-1.5 flex items-center justify-between text-[11px] text-ink-3">
+                  <span className="inline-flex items-center gap-1">
+                    Últimos 24 chequeos
+                    <InfoTip glossaryKey="signal-strip" align="left" />
+                  </span>
+                  <span className="font-mono tabular-nums text-ink-2">
+                    {site.uptime24h !== null ? `${site.uptime24h}% disponibilidad` : "Sin muestras"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Pie de métricas tabulares y conectores */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-2 text-xs">
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+                  <div>
+                    <span className="text-ink-3">Latencia </span>
+                    <span className="font-mono font-medium tabular-nums text-ink">
+                      {site.lastLatencyMs !== null ? `${site.lastLatencyMs} ms` : "—"}
                     </span>
-                    <span>HTTP {site.lastStatusCode ?? "—"}</span>
-                    <span>Ahora</span>
                   </div>
-                </div>
-              </div>
 
-              {/* Lectura instrumental de 4 celdas */}
-              <div className="mt-4 grid grid-cols-4 divide-x divide-[var(--border-subtle)] border-y border-[var(--border-subtle)] py-2.5">
-                <div className="pr-2">
-                  <div className="font-mono text-[9.5px] text-[var(--ink-muted)] uppercase">
-                    Latencia
-                  </div>
-                  <div className="mt-0.5 font-mono text-xs font-semibold text-[var(--ink-primary)] tabular-nums">
-                    {site.lastLatencyMs !== null ? `${site.lastLatencyMs}ms` : "—"}
-                  </div>
-                </div>
-
-                <div className="px-2.5">
-                  <div className="font-mono text-[9.5px] text-[var(--ink-muted)] uppercase">
-                    Alertas
-                  </div>
-                  <div
-                    className="mt-0.5 font-mono text-xs font-semibold tabular-nums"
-                    style={{
-                      color:
-                        site.openIncidentsCount > 0 ? "var(--signal-ochre)" : "var(--signal-mint)",
-                    }}
-                  >
-                    {site.openIncidentsCount}
-                  </div>
-                </div>
-
-                <div className="px-2.5">
-                  <div className="font-mono text-[9.5px] text-[var(--ink-muted)] uppercase">
-                    Bloqueos
-                  </div>
-                  <div className="mt-0.5 inline-flex items-center gap-1 font-mono text-xs font-semibold text-[var(--ink-primary)] tabular-nums">
-                    {site.securityEvents24h > 0 ? (
-                      <ShieldAlert className="h-3 w-3 text-[var(--signal-vermilion)]" />
-                    ) : (
-                      <Shield className="h-3 w-3 text-[var(--ink-muted)]" />
-                    )}
-                    {site.securityEvents24h}
-                  </div>
-                </div>
-
-                <div className="pl-2.5">
-                  <div className="inline-flex items-center gap-1 font-mono text-[9.5px] text-[var(--ink-muted)] uppercase">
-                    <span>HDR</span>
-                    <InfoTip glossaryKey="metric-hdr" align="right" />
-                  </div>
-                  <div
-                    className="mt-0.5 font-mono text-xs font-semibold tabular-nums"
-                    style={{
-                      color:
-                        site.securityScore >= 100
-                          ? "var(--signal-mint)"
-                          : site.securityScore >= 75
-                            ? "var(--signal-ochre)"
-                            : "var(--signal-crimson)",
-                    }}
-                  >
-                    {site.securityScore}/100
-                  </div>
-                </div>
-              </div>
-
-              {/* Conectores de sincronización */}
-              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 font-mono text-[10px]">
-                <div className="flex items-center gap-3">
-                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
+                  <div>
+                    <span className="text-ink-3">Incidencias </span>
                     <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{
-                        backgroundColor: site.hasCloudflareZone
-                          ? "var(--signal-vermilion)"
-                          : "var(--ink-muted)",
-                      }}
-                    />
-                    CF {site.hasCloudflareZone ? "SYNC" : "SIN ZONE"}
-                  </span>
+                      className={cx(
+                        "font-mono font-medium tabular-nums",
+                        site.openIncidentsCount > 0 ? "text-warn" : "text-ink"
+                      )}
+                    >
+                      {site.openIncidentsCount}
+                    </span>
+                  </div>
 
-                  <span className="inline-flex items-center gap-1.5 text-[var(--ink-secondary)]">
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{
-                        backgroundColor:
-                          site.lastVercelState === "ERROR"
-                            ? "var(--signal-crimson)"
-                            : site.hasVercelProject
-                              ? "var(--signal-mint)"
-                              : "var(--ink-muted)",
-                      }}
-                    />
-                    VERCEL {site.lastVercelState ?? (site.hasVercelProject ? "SYNC" : "SIN ID")}
-                  </span>
-                  <InfoTip glossaryKey="cf-vercel-sync" align="left" />
+                  <div>
+                    <span className="text-ink-3">Bloqueos 24h </span>
+                    <span className="font-mono font-medium tabular-nums text-ink">
+                      {site.securityEvents24h}
+                    </span>
+                  </div>
+
+                  <div className="inline-flex items-center gap-1">
+                    <span className="text-ink-3">HDR </span>
+                    <span className={cx("font-mono font-medium tabular-nums", hdrTone)}>
+                      {site.securityScore}/100
+                    </span>
+                    <InfoTip glossaryKey="metric-hdr" />
+                  </div>
+
+                  <div className="inline-flex items-center gap-1">
+                    <span className="text-ink-3">SLA </span>
+                    <span className="font-mono font-medium tabular-nums text-ink">
+                      {site.slaBudgetRemainingPct ?? 100}%
+                    </span>
+                    <InfoTip glossaryKey="sla-budget" />
+                  </div>
                 </div>
 
-                <span className="text-[var(--ink-muted)]">
-                  SLA {site.slaBudgetRemainingPct ?? 100}%
-                </span>
-              </div>
-
-              {/* Barra rápida de acciones operativas por dominio */}
-              <div className="mt-3 flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] pt-2.5 font-mono text-[10.5px]">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onInspectSite(site);
-                  }}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 text-[var(--ink-secondary)] transition hover:border-[var(--signal-cobalt)] hover:text-[var(--signal-cobalt)]"
-                >
-                  <Stethoscope className="h-3 w-3" />
-                  Diagnóstico DNS/SSL
-                </button>
-
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onToggleMuteSite(site);
-                  }}
-                  title="Pausar o reanudar alertas push (Telegram/Discord) para este dominio"
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 transition ${
-                    site.mutedUntil
-                      ? "border-[var(--signal-ochre)] bg-[var(--signal-ochre-soft)] text-[var(--signal-ochre)]"
-                      : "border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--ink-muted)] hover:text-[var(--ink-primary)]"
-                  }`}
-                >
-                  {site.mutedUntil ? (
-                    <>
-                      <BellOff className="h-3 w-3" />
-                      Silenciado (Reanudar)
-                    </>
-                  ) : (
-                    <>
-                      <BellRing className="h-3 w-3" />
-                      Silenciar 1h
-                    </>
-                  )}
-                </button>
+                <div className="flex items-center gap-2 text-[11px] text-ink-3">
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={cx(
+                        "h-1.5 w-1.5 rounded-full",
+                        site.hasCloudflareZone ? "bg-accent" : "bg-ink-3/50"
+                      )}
+                    />
+                    CF {site.hasCloudflareZone ? "Sync" : "Local"}
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1.5">
+                    <span
+                      className={cx(
+                        "h-1.5 w-1.5 rounded-full",
+                        site.lastVercelState === "ERROR"
+                          ? "bg-crit"
+                          : site.hasVercelProject
+                            ? "bg-ok"
+                            : "bg-ink-3/50"
+                      )}
+                    />
+                    Vercel {site.lastVercelState ?? (site.hasVercelProject ? "Sync" : "Sin ID")}
+                  </span>
+                  <InfoTip glossaryKey="cf-vercel-sync" align="right" />
+                </div>
               </div>
             </article>
           );
         })}
       </div>
-    </section>
+    </Card>
   );
 }

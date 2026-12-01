@@ -12,17 +12,15 @@
  */
 
 /**
- * ============================================================================
- * Componente de Layout — `AuthGate` (Puerta de Acceso Privado)
- * ============================================================================
- * Se muestra cuando el Worker solicita autenticación (`401/403`) y el usuario
- * aún no ha entrado por Cloudflare Access.
+ * Pantalla de acceso privado. Se muestra cuando el Worker responde 401/403
+ * y la sesión no proviene de Cloudflare Access.
  */
 
-import { KeyRound } from "lucide-react";
-import { useState } from "react";
+import { AlertCircle, ArrowRight, Lock } from "lucide-react";
+import { useState, type FormEvent } from "react";
 import { getSavedApiKey } from "../../services/api.client";
 import { UmbralLogo } from "../brand/UmbralLogo";
+import { Button, Card, TextInput } from "../ui/primitives";
 
 interface AuthGateProps {
   errorMessage: string | null;
@@ -32,64 +30,62 @@ interface AuthGateProps {
 export function AuthGate({ errorMessage, onSubmitKey }: AuthGateProps) {
   const [apiKeyInput, setApiKeyInput] = useState(() => getSavedApiKey());
 
-  function handleSubmit(e: React.FormEvent) {
+  function handleSubmit(e: FormEvent) {
     e.preventDefault();
     onSubmitKey(apiKeyInput);
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-5">
-      <form
-        onSubmit={handleSubmit}
-        className="umbral-panel w-full max-w-md rounded-2xl p-7 shadow-2xl"
-      >
-        <UmbralLogo size={42} status="warning" showWordmark />
-
-        <div className="mt-6 flex items-center gap-2 font-mono text-[10.5px] tracking-[0.16em] text-[var(--ink-muted)] uppercase">
-          <KeyRound className="h-3.5 w-3.5 text-[var(--signal-vermilion)]" />
-          ACCESO RESTRINGIDO
-        </div>
-        <h1 className="mt-1 text-xl font-semibold text-[var(--ink-primary)]">
-          Verifica tu identidad
-        </h1>
-
-        {errorMessage && (
-          <p
-            className="mt-3 rounded-xl p-3 text-xs"
-            style={{
-              backgroundColor: "var(--signal-crimson-soft)",
-              color: "var(--signal-crimson)",
-            }}
-          >
-            {errorMessage}
+    <div className="flex min-h-screen items-center justify-center bg-canvas px-4">
+      <div className="animate-rise w-full max-w-sm">
+        <div className="mb-8 flex flex-col items-center text-center">
+          <UmbralLogo size={44} status="healthy" />
+          <h1 className="mt-5 text-lg font-semibold text-ink">Accede a UMBRAL</h1>
+          <p className="mt-1 text-[13px] text-ink-3">
+            Observatorio privado de incidencias y perímetro.
           </p>
-        )}
+        </div>
 
-        <label className="mt-4 block font-mono text-[11px] text-[var(--ink-secondary)]">
-          DASHBOARD_API_KEY
-        </label>
-        <input
-          type="password"
-          autoComplete="current-password"
-          value={apiKeyInput}
-          onChange={(e) => setApiKeyInput(e.target.value)}
-          placeholder="Introduce tu clave privada..."
-          className="umbral-inset mt-1.5 w-full rounded-xl px-3.5 py-2.5 font-mono text-sm text-[var(--ink-primary)] outline-none focus:border-[var(--signal-vermilion)]"
-        />
+        <Card className="p-5">
+          <form onSubmit={handleSubmit} className="space-y-4">
+            {errorMessage && (
+              <div className="flex items-start gap-2 rounded-lg bg-crit/10 px-3 py-2.5 text-xs text-crit">
+                <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />
+                <span>{errorMessage}</span>
+              </div>
+            )}
 
-        <button
-          type="submit"
-          className="mt-4 w-full rounded-xl py-2.5 text-sm font-semibold text-white transition hover:brightness-110"
-          style={{ backgroundColor: "var(--signal-vermilion)" }}
-        >
-          Entrar a UMBRAL
-        </button>
+            <div className="space-y-1.5">
+              <label htmlFor="umbral-api-key" className="text-xs font-medium text-ink-2">
+                Clave de acceso
+              </label>
+              <div className="relative">
+                <Lock className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-ink-3" />
+                <TextInput
+                  id="umbral-api-key"
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  value={apiKeyInput}
+                  onChange={(e) => setApiKeyInput(e.target.value)}
+                  placeholder="DASHBOARD_API_KEY"
+                  className="h-9 pl-9 font-mono"
+                />
+              </div>
+            </div>
 
-        <p className="mt-3 text-[11px] leading-relaxed text-[var(--ink-muted)]">
-          En producción se recomienda Cloudflare Access (Zero Trust) con verificación JWT
-          (`CF_ACCESS_TEAM_DOMAIN` + `CF_ACCESS_AUD`) para autenticar directamente con tu correo.
+            <Button type="submit" variant="primary" className="h-9 w-full" disabled={!apiKeyInput}>
+              Continuar
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Button>
+          </form>
+        </Card>
+
+        <p className="mt-5 text-center text-xs leading-relaxed text-ink-3">
+          En producción se recomienda Cloudflare Access (Zero Trust) para autenticar con tu
+          correo sin necesidad de claves.
         </p>
-      </form>
+      </div>
     </div>
   );
 }

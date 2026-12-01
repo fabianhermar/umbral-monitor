@@ -12,19 +12,16 @@
  */
 
 /**
- * ============================================================================
- * Primitiva UI — `InfoTip` (Tooltip Contextual en Portal Global)
- * ============================================================================
- * Renderiza el pop-up directamente en `document.body` mediante `createPortal`
- * con `position: fixed` y `z-[9999]`. Esto garantiza que jamás quede debajo de
- * otras tarjetas con `transform`/`overflow-hidden` ni se recorte en los bordes
- * de la pantalla.
+ * Tooltip contextual en portal (`document.body` + `position: fixed`).
+ * Evita recortes por `overflow-hidden` o contextos de apilamiento y ajusta
+ * automáticamente su posición dentro de los márgenes de la ventana.
  */
 
 import { HelpCircle } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getGlossaryEntry } from "../../constants/glossary";
+import { cx } from "./primitives";
 
 interface InfoTipProps {
   glossaryKey: string;
@@ -38,7 +35,7 @@ interface PopoverCoords {
   placement: "top" | "bottom";
 }
 
-const POPOVER_WIDTH = 288; // 18rem (w-72)
+const POPOVER_WIDTH = 288;
 const VIEWPORT_MARGIN = 12;
 
 export function InfoTip({ glossaryKey, align = "center", size = "xs" }: InfoTipProps) {
@@ -63,13 +60,11 @@ export function InfoTip({ glossaryKey, align = "center", size = "xs" }: InfoTipP
       left = rect.right - width;
     }
 
-    // Evitar que se salga por izquierda o derecha del viewport
     left = Math.max(VIEWPORT_MARGIN, Math.min(left, vw - width - VIEWPORT_MARGIN));
 
-    // Si hay poco espacio arriba, abrir hacia abajo
     const estimatedHeight = 155;
     const openAbove = rect.top >= estimatedHeight + 16;
-    const top = openAbove ? rect.top - 10 : rect.bottom + 10;
+    const top = openAbove ? rect.top - 8 : rect.bottom + 8;
 
     setCoords({
       top,
@@ -129,9 +124,10 @@ export function InfoTip({ glossaryKey, align = "center", size = "xs" }: InfoTipP
         ref={triggerRef}
         type="button"
         aria-label={`¿Qué significa ${entry.term}?`}
-        className={`inline-flex items-center justify-center rounded-full text-[var(--ink-muted)] transition hover:text-[var(--signal-vermilion)] focus:outline-none ${
+        className={cx(
+          "inline-flex items-center justify-center rounded-full text-ink-3 transition-colors hover:text-ink focus:outline-none",
           size === "sm" ? "h-4 w-4" : "h-3.5 w-3.5"
-        }`}
+        )}
       >
         <HelpCircle className={size === "sm" ? "h-3.5 w-3.5" : "h-3 w-3"} />
       </button>
@@ -146,37 +142,27 @@ export function InfoTip({ glossaryKey, align = "center", size = "xs" }: InfoTipP
             onMouseEnter={() => setOpen(true)}
             onMouseLeave={() => setOpen(false)}
             onClick={(e) => e.stopPropagation()}
-            className="umbral-panel fixed z-[9999] w-72 max-w-[calc(100vw-24px)] rounded-xl p-3.5 text-left shadow-2xl"
+            className="umbral-panel fixed z-[9999] w-72 max-w-[calc(100vw-24px)] rounded-xl border border-line-strong bg-surface p-3.5 text-left"
             style={{
               top: coords.top,
               left: coords.left,
               transform: coords.placement === "top" ? "translateY(-100%)" : "none",
-              borderColor: "var(--border-strong)",
               boxShadow: "var(--shadow-elevated)",
             }}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] font-semibold text-[var(--ink-primary)]">
-                {entry.term}
-              </span>
+              <span className="font-mono text-[11px] font-semibold text-ink">{entry.term}</span>
               {entry.shortTag && (
                 <span
-                  className="shrink-0 rounded px-1.5 py-0.5 font-mono text-[9px] uppercase"
-                  style={{
-                    backgroundColor: "var(--bg-inset)",
-                    color: entry.accent ?? "var(--ink-secondary)",
-                  }}
+                  className="shrink-0 rounded bg-inset px-1.5 py-0.5 text-[10px] font-medium"
+                  style={{ color: entry.accent ?? "var(--ink-secondary)" }}
                 >
                   {entry.shortTag}
                 </span>
               )}
             </div>
-            <p className="mt-1.5 text-[11.5px] font-medium leading-snug text-[var(--ink-primary)]">
-              {entry.summary}
-            </p>
-            <p className="mt-1.5 text-[11px] leading-relaxed text-[var(--ink-secondary)]">
-              {entry.details}
-            </p>
+            <p className="mt-1.5 text-xs font-medium leading-snug text-ink">{entry.summary}</p>
+            <p className="mt-1 text-[11.5px] leading-relaxed text-ink-2">{entry.details}</p>
           </div>,
           document.body
         )}

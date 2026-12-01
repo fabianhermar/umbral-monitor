@@ -12,18 +12,36 @@
  */
 
 /**
- * ============================================================================
- * Componente de Incidencias — `IncidentDrawer`
- * ============================================================================
- * Panel lateral deslizante con cronología, chips de IPs/rutas/cabeceras,
- * visor técnico JSON opcional y acciones de cambio de estado.
+ * Inspector lateral de incidencias (`IncidentDrawer`).
+ * Muestra cronología exacta, metadatos de red, notas post-mortem persistidas
+ * en D1, payload técnico JSON opcional y transiciones de estado.
  */
 
-import { CheckCircle2, Clock, Code2, MessageSquarePlus, RotateCcw, Search, Send, X } from "lucide-react";
-import { useEffect, useState } from "react";
+import {
+  CheckCircle2,
+  Clock,
+  Code2,
+  MessageSquarePlus,
+  RotateCcw,
+  Search,
+  Send,
+} from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  getCategoryMeta,
+  getIncidentStatusMeta,
+  getSeverityMeta,
+} from "../../constants/status-meta";
 import { addIncidentNote, fetchIncidentNotes } from "../../services/api.client";
-import type { IncidentItem, IncidentNote, IncidentStatus, SiteSummary } from "../../types/dashboard.types";
+import type {
+  IncidentItem,
+  IncidentNote,
+  IncidentStatus,
+  SiteSummary,
+} from "../../types/dashboard.types";
 import { formatIncidentDuration } from "../../utils/formatters";
+import { Drawer } from "../ui/Overlay";
+import { Badge, Button, SectionTitle, TextInput } from "../ui/primitives";
 
 interface IncidentDrawerProps {
   incident: IncidentItem | null;
@@ -48,14 +66,13 @@ export function IncidentDrawer({
     if (!incident) return;
     setNotes([]);
     setNoteInput("");
+    setShowRaw(false);
     fetchIncidentNotes(incident.id)
       .then((res) => setNotes(res.notes))
       .catch(() => setNotes([]));
   }, [incident]);
 
-  if (!incident) return null;
-
-  async function handleAddNote(e: React.FormEvent) {
+  async function handleAddNote(e: FormEvent) {
     e.preventDefault();
     if (!incident || !noteInput.trim()) return;
     setSavingNote(true);
@@ -78,182 +95,154 @@ export function IncidentDrawer({
     }
   }
 
-  const meta = incident.metadata ?? {};
+  const meta = incident?.metadata ?? {};
   const topIps = Array.isArray(meta.topIps) ? (meta.topIps as string[]) : [];
   const topPaths = Array.isArray(meta.topPaths) ? (meta.topPaths as string[]) : [];
   const missingHeaders = Array.isArray(meta.missingHeaders)
     ? (meta.missingHeaders as string[])
     : [];
 
+  const sevMeta = incident ? getSeverityMeta(incident.severity) : null;
+  const catMeta = incident ? getCategoryMeta(incident.category) : null;
+  const stMeta = incident ? getIncidentStatusMeta(incident.status) : null;
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="fixed inset-0 bg-black/55 backdrop-blur-xs transition-opacity"
-        onClick={onClose}
-      />
-
-      <aside className="umbral-glass animate-slide-in relative z-10 flex h-full w-full max-w-lg flex-col border-l shadow-2xl">
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border-subtle)] p-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 font-mono text-[10px] tracking-[0.16em] text-[var(--ink-muted)] uppercase">
-              <span>{incident.id}</span>
-              <span>·</span>
-              <span>{incident.source}</span>
-            </div>
-            <h2 className="mt-1.5 text-lg font-semibold leading-snug text-[var(--ink-primary)]">
-              {incident.title}
-            </h2>
+    <Drawer
+      open={Boolean(incident)}
+      onClose={onClose}
+      eyebrow={
+        incident ? (
+          <span className="font-mono text-[11px] text-ink-3">
+            {incident.id} · {incident.source}
+          </span>
+        ) : undefined
+      }
+      title={incident?.title ?? ""}
+      subtitle={
+        incident && sevMeta && catMeta && stMeta ? (
+          <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <Badge tone={sevMeta.tone}>{sevMeta.label}</Badge>
+            <Badge tone="neutral">{catMeta.label}</Badge>
+            <Badge tone={stMeta.tone} dot>
+              {stMeta.label}
+            </Badge>
+            {incident.occurrences > 1 && <Badge tone="accent">×{incident.occurrences}</Badge>}
           </div>
+        ) : undefined
+      }
+      footer={
+        incident ? (
+          incident.status !== "resolved" ? (
+            <>
+              {incident.status !== "investigating" && (
+                <Button
+                  variant="secondary"
+                  disabled={updating}
+                  onClick={() => void changeStatus("investigating")}
+                >
+                  <Search className="h-3.5 w-3.5 text-warn" />
+                  Investigar
+                </Button>
+              )}
+              <Button
+                variant="success"
+                disabled={updating}
+                onClick={() => void changeStatus("resolved")}
+              >
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Marcar resuelta
+              </Button>
+            </>
+          ) : (
+            <Button
+              variant="secondary"
+              disabled={updating}
+              onClick={() => void changeStatus("open")}
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Reabrir incidencia
+            </Button>
+          )
+        ) : undefined
+      }
+    >
+      {incident && (
+        <div className="space-y-5">
+          <p className="text-[13.5px] leading-relaxed text-ink-2">{incident.description}</p>
 
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Cerrar inspector"
-            className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-inset)] p-2 text-[var(--ink-secondary)] transition hover:text-[var(--ink-primary)]"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
-          <p className="text-sm leading-relaxed text-[var(--ink-secondary)]">
-            {incident.description}
-          </p>
-
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="umbral-inset rounded-xl p-3">
-              <div className="font-mono text-[9.5px] tracking-wider text-[var(--ink-muted)] uppercase">
-                Dominio afectado
-              </div>
-              <div className="mt-1 font-mono text-xs font-semibold text-[var(--ink-primary)]">
+          {/* Resumen clave */}
+          <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-line bg-surface-2 p-3.5 text-xs">
+            <div>
+              <span className="text-ink-3">Dominio afectado</span>
+              <div className="mt-0.5 font-mono font-medium text-ink">
                 {site?.domain ?? incident.site_id}
               </div>
             </div>
-
-            <div className="umbral-inset rounded-xl p-3">
-              <div className="font-mono text-[9.5px] tracking-wider text-[var(--ink-muted)] uppercase">
-                Ocurrencias agrupadas
-              </div>
-              <div className="mt-1 font-mono text-xs font-semibold text-[var(--signal-vermilion)]">
+            <div>
+              <span className="text-ink-3">Ocurrencias agrupadas</span>
+              <div className="mt-0.5 font-mono font-medium text-ink">
                 ×{incident.occurrences} evento(s)
               </div>
             </div>
-
-            <div className="umbral-inset rounded-xl p-3">
-              <div className="font-mono text-[9.5px] tracking-wider text-[var(--ink-muted)] uppercase">
-                Categoría / Severidad
-              </div>
-              <div className="mt-1 font-mono text-xs font-semibold text-[var(--ink-primary)] uppercase">
-                {incident.category} · {incident.severity}
-              </div>
+            <div>
+              <span className="text-ink-3">Fuente de detección</span>
+              <div className="mt-0.5 font-mono font-medium text-ink">{incident.source}</div>
             </div>
-
-            <div className="umbral-inset rounded-xl p-3">
-              <div className="font-mono text-[9.5px] tracking-wider text-[var(--ink-muted)] uppercase">
-                Estado actual
-              </div>
-              <div className="mt-1 font-mono text-xs font-semibold text-[var(--ink-primary)] uppercase">
-                {incident.status}
+            <div>
+              <span className="text-ink-3">Duración acumulada</span>
+              <div className="mt-0.5 font-mono font-medium text-ink">
+                {formatIncidentDuration(incident.started_at, incident.resolved_at)}
               </div>
             </div>
           </div>
 
-          <div className="umbral-inset rounded-xl p-4">
-            <div className="mb-3 flex items-center gap-1.5 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-muted)] uppercase">
-              <Clock className="h-3.5 w-3.5" />
-              Cronología de la incidencia
-            </div>
-            <div className="space-y-2.5 font-mono text-xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--ink-muted)]">Detectada</span>
-                <span className="text-[var(--ink-primary)]">
+          {/* Cronología */}
+          <div>
+            <SectionTitle>
+              <span className="inline-flex items-center gap-1.5">
+                <Clock className="h-3.5 w-3.5" />
+                Cronología
+              </span>
+            </SectionTitle>
+            <div className="divide-y divide-line rounded-xl border border-line bg-surface-2 px-4 text-xs">
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-ink-3">Detectada</span>
+                <span className="font-mono tabular-nums text-ink">
                   {new Date(incident.started_at).toLocaleString("es-MX")}
                 </span>
               </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[var(--ink-muted)]">Última señal</span>
-                <span className="text-[var(--ink-primary)]">
+              <div className="flex items-center justify-between py-2.5">
+                <span className="text-ink-3">Última señal</span>
+                <span className="font-mono tabular-nums text-ink">
                   {new Date(incident.last_seen_at).toLocaleString("es-MX")}
                 </span>
               </div>
               {incident.resolved_at && (
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--signal-mint)]">Resuelta</span>
-                  <span className="text-[var(--signal-mint)]">
+                <div className="flex items-center justify-between py-2.5">
+                  <span className="text-ok">Resuelta</span>
+                  <span className="font-mono tabular-nums text-ok">
                     {new Date(incident.resolved_at).toLocaleString("es-MX")}
                   </span>
                 </div>
               )}
-              <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-2">
-                <span className="text-[var(--ink-muted)]">Duración total</span>
-                <span className="font-semibold text-[var(--ink-primary)]">
-                  {formatIncidentDuration(incident.started_at, incident.resolved_at)}
-                </span>
-              </div>
             </div>
           </div>
 
-          {/* Bitácora de Notas / Post-Mortem */}
-          <div className="umbral-inset space-y-3 rounded-xl p-4">
-            <div className="flex items-center gap-1.5 font-mono text-[10px] tracking-[0.14em] text-[var(--ink-muted)] uppercase">
-              <MessageSquarePlus className="h-3.5 w-3.5 text-[var(--signal-vermilion)]" />
-              Notas de investigación ({notes.length})
-            </div>
-
-            {notes.length > 0 && (
-              <div className="space-y-2">
-                {notes.map((n) => (
-                  <div
-                    key={n.id}
-                    className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] p-2.5 text-xs"
-                  >
-                    <div className="flex items-center justify-between font-mono text-[10px] text-[var(--ink-muted)]">
-                      <span>{n.author}</span>
-                      <span>{new Date(n.created_at).toLocaleString("es-MX")}</span>
-                    </div>
-                    <p className="mt-1 text-[var(--ink-primary)]">{n.content}</p>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            <form onSubmit={(e) => void handleAddNote(e)} className="flex gap-2">
-              <input
-                type="text"
-                value={noteInput}
-                onChange={(e) => setNoteInput(e.target.value)}
-                placeholder="Añadir acción o nota post-mortem..."
-                className="flex-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs text-[var(--ink-primary)] outline-none focus:border-[var(--signal-vermilion)]"
-              />
-              <button
-                type="submit"
-                disabled={savingNote || !noteInput.trim()}
-                className="inline-flex items-center gap-1 rounded-lg bg-[var(--ink-primary)] px-3 py-1.5 font-mono text-[11px] font-semibold text-[var(--ink-inverse)] disabled:opacity-45"
-              >
-                <Send className="h-3 w-3" />
-                Guardar
-              </button>
-            </form>
-          </div>
-
+          {/* Indicadores técnicos extraídos */}
           {(topIps.length > 0 ||
             topPaths.length > 0 ||
             missingHeaders.length > 0 ||
-            Boolean(meta.clientIp)) && (
+            typeof meta.clientIp === "string" ||
+            typeof meta.path === "string") && (
             <div className="space-y-3">
               {(topIps.length > 0 || typeof meta.clientIp === "string") && (
                 <div>
-                  <div className="mb-1.5 font-mono text-[10px] tracking-wider text-[var(--ink-muted)] uppercase">
-                    IPs involucradas
-                  </div>
+                  <SectionTitle>IPs involucradas</SectionTitle>
                   <div className="flex flex-wrap gap-1.5">
                     {(topIps.length > 0 ? topIps : [String(meta.clientIp)]).map((ip) => (
-                      <span
-                        key={ip}
-                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 font-mono text-xs text-[var(--signal-vermilion)]"
-                      >
+                      <Badge key={ip} tone="accent" className="font-mono">
                         {ip}
-                      </span>
+                      </Badge>
                     ))}
                   </div>
                 </div>
@@ -261,17 +250,12 @@ export function IncidentDrawer({
 
               {(topPaths.length > 0 || typeof meta.path === "string") && (
                 <div>
-                  <div className="mb-1.5 font-mono text-[10px] tracking-wider text-[var(--ink-muted)] uppercase">
-                    Rutas objetivo
-                  </div>
+                  <SectionTitle>Rutas objetivo</SectionTitle>
                   <div className="flex flex-wrap gap-1.5">
                     {(topPaths.length > 0 ? topPaths : [String(meta.path)]).map((p) => (
-                      <span
-                        key={p}
-                        className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 font-mono text-xs text-[var(--ink-primary)]"
-                      >
+                      <Badge key={p} tone="neutral" className="font-mono">
                         {p}
-                      </span>
+                      </Badge>
                     ))}
                   </div>
                 </div>
@@ -279,21 +263,12 @@ export function IncidentDrawer({
 
               {missingHeaders.length > 0 && (
                 <div>
-                  <div className="mb-1.5 font-mono text-[10px] tracking-wider text-[var(--ink-muted)] uppercase">
-                    Cabeceras de seguridad faltantes
-                  </div>
+                  <SectionTitle>Cabeceras de seguridad ausentes</SectionTitle>
                   <div className="flex flex-wrap gap-1.5">
                     {missingHeaders.map((h) => (
-                      <span
-                        key={h}
-                        className="rounded-md px-2.5 py-1 font-mono text-xs"
-                        style={{
-                          backgroundColor: "var(--signal-ochre-soft)",
-                          color: "var(--signal-ochre)",
-                        }}
-                      >
+                      <Badge key={h} tone="warn" className="font-mono">
                         {h}
-                      </span>
+                      </Badge>
                     ))}
                   </div>
                 </div>
@@ -301,67 +276,76 @@ export function IncidentDrawer({
             </div>
           )}
 
+          {/* Notas de investigación / Post-Mortem */}
           <div>
-            <button
-              type="button"
-              onClick={() => setShowRaw((v) => !v)}
-              className="inline-flex items-center gap-1.5 font-mono text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-            >
+            <SectionTitle>
+              <span className="inline-flex items-center gap-1.5">
+                <MessageSquarePlus className="h-3.5 w-3.5 text-accent" />
+                Notas de investigación ({notes.length})
+              </span>
+            </SectionTitle>
+
+            <div className="space-y-2.5 rounded-xl border border-line bg-surface-2 p-3.5">
+              {notes.length > 0 ? (
+                <div className="space-y-2">
+                  {notes.map((n) => (
+                    <div
+                      key={n.id}
+                      className="rounded-lg border border-line bg-surface p-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between font-mono text-[11px] text-ink-3">
+                        <span>{n.author}</span>
+                        <span>{new Date(n.created_at).toLocaleString("es-MX")}</span>
+                      </div>
+                      <p className="mt-1 text-ink">{n.content}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-ink-3">
+                  Aún no hay notas registradas para esta incidencia.
+                </p>
+              )}
+
+              <form onSubmit={(e) => void handleAddNote(e)} className="flex gap-2 pt-1">
+                <TextInput
+                  type="text"
+                  value={noteInput}
+                  onChange={(e) => setNoteInput(e.target.value)}
+                  placeholder="Añadir hallazgo o acción correctiva…"
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={savingNote || !noteInput.trim()}
+                >
+                  <Send className="h-3.5 w-3.5" />
+                  Guardar
+                </Button>
+              </form>
+            </div>
+          </div>
+
+          {/* Payload JSON */}
+          <div>
+            <Button variant="ghost" size="sm" onClick={() => setShowRaw((v) => !v)}>
               <Code2 className="h-3.5 w-3.5" />
-              {showRaw ? "Ocultar payload técnico" : "Ver payload JSON y fingerprint"}
-            </button>
+              {showRaw ? "Ocultar payload JSON" : "Ver payload JSON y fingerprint"}
+            </Button>
 
             {showRaw && (
-              <div className="umbral-inset mt-2 rounded-xl p-3">
-                <div className="mb-2 font-mono text-[10px] text-[var(--ink-muted)]">
-                  FINGERPRINT: {incident.fingerprint}
+              <div className="mt-2 rounded-xl border border-line bg-inset p-3.5">
+                <div className="mb-2 font-mono text-[11px] text-ink-3">
+                  Fingerprint: {incident.fingerprint}
                 </div>
-                <pre className="overflow-x-auto font-mono text-[11px] leading-relaxed text-[var(--ink-secondary)]">
+                <pre className="overflow-x-auto font-mono text-[11.5px] leading-relaxed text-ink-2">
                   {JSON.stringify(meta, null, 2)}
                 </pre>
               </div>
             )}
           </div>
         </div>
-
-        <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] p-4">
-          {incident.status !== "resolved" ? (
-            <>
-              {incident.status !== "investigating" && (
-                <button
-                  type="button"
-                  disabled={updating}
-                  onClick={() => void changeStatus("investigating")}
-                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-inset)] px-3.5 py-2.5 text-xs font-semibold text-[var(--ink-primary)] transition hover:bg-[var(--bg-surface-hover)] disabled:opacity-50"
-                >
-                  <Search className="h-3.5 w-3.5 text-[var(--signal-ochre)]" />
-                  Investigar
-                </button>
-              )}
-              <button
-                type="button"
-                disabled={updating}
-                onClick={() => void changeStatus("resolved")}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-semibold text-[#06130d] transition hover:brightness-110 disabled:opacity-50"
-                style={{ backgroundColor: "var(--signal-mint)" }}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Marcar resuelta
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={updating}
-              onClick={() => void changeStatus("open")}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-inset)] px-4 py-2.5 text-xs font-semibold text-[var(--ink-primary)] transition hover:bg-[var(--bg-surface-hover)] disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Reabrir incidencia
-            </button>
-          )}
-        </div>
-      </aside>
-    </div>
+      )}
+    </Drawer>
   );
 }

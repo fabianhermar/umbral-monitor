@@ -14,194 +14,194 @@
 @import "tailwindcss";
 
 /* ============================================================================
- * UMBRAL — 2026/2027 Design Architecture Tokens
- * Tactile Neo-Editorial Telemetry · Dual Surface (Obsidian / Alabaster)
+ * Tipografía
  * ============================================================================ */
-
-:root,
-[data-theme="obsidian"] {
-  --bg-canvas: #09090a;
-  --bg-surface: #111113;
-  --bg-surface-2: #161619;
-  --bg-surface-hover: #1b1b1f;
-  --bg-inset: #0c0c0e;
-  --bg-glass: rgba(17, 17, 19, 0.78);
-
-  --border-subtle: rgba(244, 242, 237, 0.08);
-  --border-strong: rgba(244, 242, 237, 0.16);
-  --specular-top: rgba(255, 255, 255, 0.065);
-
-  --ink-primary: #f4f2ed;
-  --ink-secondary: #a8a6a1;
-  --ink-muted: #6e6d69;
-  --ink-inverse: #0a0a0b;
-
-  --signal-vermilion: #ff5428;
-  --signal-vermilion-soft: rgba(255, 84, 40, 0.14);
-  --signal-mint: #22e39b;
-  --signal-mint-soft: rgba(34, 227, 155, 0.12);
-  --signal-ochre: #f5a524;
-  --signal-ochre-soft: rgba(245, 165, 36, 0.14);
-  --signal-cobalt: #4c8dff;
-  --signal-cobalt-soft: rgba(76, 141, 255, 0.14);
-  --signal-crimson: #ff3b5c;
-  --signal-crimson-soft: rgba(255, 59, 92, 0.15);
-
-  --grid-dot: rgba(244, 242, 237, 0.055);
-  --shadow-elevated: 0 24px 60px -20px rgba(0, 0, 0, 0.75);
+@theme {
+  --font-sans: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
+/* ============================================================================
+ * Tokens semánticos expuestos como utilidades de Tailwind
+ * (bg-surface, text-ink-2, border-line, bg-ok/10, etc.)
+ * ============================================================================ */
+@theme inline {
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-surface-2: var(--bg-surface-2);
+  --color-hover: var(--bg-surface-hover);
+  --color-inset: var(--bg-inset);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+  --color-ink: var(--ink-primary);
+  --color-ink-2: var(--ink-secondary);
+  --color-ink-3: var(--ink-muted);
+  --color-ink-inverse: var(--ink-inverse);
+  --color-ok: var(--signal-mint);
+  --color-warn: var(--signal-ochre);
+  --color-crit: var(--signal-crimson);
+  --color-info: var(--signal-cobalt);
+  --color-accent: var(--signal-vermilion);
+}
+
+/* ============================================================================
+ * Tema oscuro (por defecto)
+ * ============================================================================ */
+:root,
+[data-theme="obsidian"] {
+  color-scheme: dark;
+
+  --bg-canvas: #09090b;
+  --bg-surface: #111113;
+  --bg-surface-2: #0d0d0f;
+  --bg-surface-hover: #18181b;
+  --bg-inset: #0c0c0e;
+
+  --border-subtle: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.12);
+
+  --ink-primary: #ececee;
+  --ink-secondary: #a3a3ab;
+  --ink-muted: #6f6f78;
+  --ink-inverse: #0b0b0c;
+
+  --signal-mint: #3ecf8e;
+  --signal-ochre: #f5a524;
+  --signal-crimson: #f2555a;
+  --signal-cobalt: #6c9bff;
+  --signal-vermilion: #ff5a2e;
+
+  --signal-mint-soft: rgba(62, 207, 142, 0.12);
+  --signal-ochre-soft: rgba(245, 165, 36, 0.12);
+  --signal-crimson-soft: rgba(242, 85, 90, 0.12);
+  --signal-cobalt-soft: rgba(108, 155, 255, 0.12);
+  --signal-vermilion-soft: rgba(255, 90, 46, 0.12);
+
+  --shadow-card: none;
+  --shadow-elevated: 0 18px 48px -16px rgba(0, 0, 0, 0.7);
+}
+
+/* ============================================================================
+ * Tema claro
+ * ============================================================================ */
 [data-theme="alabaster"] {
-  --bg-canvas: #f3f1eb;
-  --bg-surface: #fbfaf7;
-  --bg-surface-2: #efede6;
-  --bg-surface-hover: #e7e4dc;
-  --bg-inset: #e9e6de;
-  --bg-glass: rgba(251, 250, 247, 0.84);
+  color-scheme: light;
 
-  --border-subtle: rgba(20, 20, 19, 0.09);
-  --border-strong: rgba(20, 20, 19, 0.18);
-  --specular-top: rgba(255, 255, 255, 0.9);
+  --bg-canvas: #f6f6f4;
+  --bg-surface: #ffffff;
+  --bg-surface-2: #fafaf9;
+  --bg-surface-hover: #f3f3f1;
+  --bg-inset: #f1f1ef;
 
-  --ink-primary: #141413;
-  --ink-secondary: #53524d;
-  --ink-muted: #7c7a74;
-  --ink-inverse: #fbfaf7;
+  --border-subtle: rgba(17, 17, 20, 0.08);
+  --border-strong: rgba(17, 17, 20, 0.14);
 
-  --signal-vermilion: #e03e14;
-  --signal-vermilion-soft: rgba(224, 62, 20, 0.11);
-  --signal-mint: #0d9464;
-  --signal-mint-soft: rgba(13, 148, 100, 0.11);
-  --signal-ochre: #c27803;
-  --signal-ochre-soft: rgba(194, 120, 3, 0.12);
-  --signal-cobalt: #2563eb;
-  --signal-cobalt-soft: rgba(37, 99, 235, 0.11);
-  --signal-crimson: #d91b42;
-  --signal-crimson-soft: rgba(217, 27, 66, 0.11);
+  --ink-primary: #18181b;
+  --ink-secondary: #52525b;
+  --ink-muted: #8b8b94;
+  --ink-inverse: #ffffff;
 
-  --grid-dot: rgba(20, 20, 19, 0.075);
-  --shadow-elevated: 0 20px 50px -22px rgba(20, 20, 19, 0.18);
+  --signal-mint: #0f9f68;
+  --signal-ochre: #b86e00;
+  --signal-crimson: #d92d3a;
+  --signal-cobalt: #2f6fe4;
+  --signal-vermilion: #e2461f;
+
+  --signal-mint-soft: rgba(15, 159, 104, 0.1);
+  --signal-ochre-soft: rgba(184, 110, 0, 0.1);
+  --signal-crimson-soft: rgba(217, 45, 58, 0.1);
+  --signal-cobalt-soft: rgba(47, 111, 228, 0.1);
+  --signal-vermilion-soft: rgba(226, 70, 31, 0.1);
+
+  --shadow-card: 0 1px 2px rgba(16, 16, 20, 0.05);
+  --shadow-elevated: 0 18px 48px -18px rgba(16, 16, 20, 0.22);
 }
 
 @layer base {
-  :root {
-    --font-display: "Space Grotesk", system-ui, -apple-system, sans-serif;
-    --font-serif: "Instrument Serif", Georgia, serif;
-    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
-  }
-
   html,
   body {
     background-color: var(--bg-canvas);
     color: var(--ink-primary);
-    font-family: var(--font-display);
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
-    transition: background-color 240ms ease, color 240ms ease;
   }
 
   body {
-    min-height: 100vh;
-    background-image:
-      radial-gradient(circle at 1px 1px, var(--grid-dot) 1px, transparent 0),
-      radial-gradient(ellipse 65% 42% at 82% -8%, var(--signal-vermilion-soft), transparent 65%);
-    background-size: 24px 24px, 100% 100%;
-    background-attachment: fixed;
+    font-family: var(--font-sans);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--signal-cobalt) 32%, transparent);
+  }
+
+  :focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--signal-cobalt) 70%, transparent);
+    outline-offset: 2px;
   }
 
   code,
   pre,
-  .font-mono {
+  kbd {
     font-family: var(--font-mono);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .font-serif-editorial {
-    font-family: var(--font-serif);
-  }
-
-  .tabular-nums {
-    font-variant-numeric: tabular-nums;
   }
 }
 
-/* Tactile Architectural Surfaces */
+/* Superficie reutilizada por los tooltips en portal */
 .umbral-panel {
   background: var(--bg-surface);
   border: 1px solid var(--border-subtle);
-  box-shadow: inset 0 1px 0 var(--specular-top);
-  transition: border-color 180ms ease, background-color 180ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.umbral-panel-interactive:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-surface-2);
+/* ============================================================================
+ * Movimiento (sutil y respetuoso con prefers-reduced-motion)
+ * ============================================================================ */
+@keyframes umbral-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
-.umbral-inset {
-  background: var(--bg-inset);
-  border: 1px solid var(--border-subtle);
+@keyframes umbral-slide-in {
+  from { opacity: 0; transform: translateX(24px); }
+  to { opacity: 1; transform: none; }
 }
 
-.umbral-glass {
-  background: var(--bg-glass);
-  backdrop-filter: blur(20px) saturate(140%);
-  -webkit-backdrop-filter: blur(20px) saturate(140%);
-  border-color: var(--border-subtle);
+@keyframes umbral-scale-in {
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
+  to { opacity: 1; transform: none; }
 }
 
-/* Precision Micro-Animations */
-@keyframes pulse-ring {
-  0% {
-    transform: scale(0.9);
-    opacity: 0.85;
-  }
-  70% {
-    transform: scale(2.1);
-    opacity: 0;
-  }
-  100% {
-    transform: scale(2.1);
-    opacity: 0;
-  }
+@keyframes umbral-rise {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
 }
 
-@keyframes fade-up {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
+.animate-fade-in { animation: umbral-fade-in 160ms ease-out both; }
+.animate-slide-in { animation: umbral-slide-in 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-scale-in { animation: umbral-scale-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-rise { animation: umbral-rise 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.animate-fade-up { animation: umbral-rise 280ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 1ms !important;
+    transition-duration: 1ms !important;
   }
 }
 
-@keyframes slide-in-right {
-  from {
-    transform: translateX(100%);
-  }
-  to {
-    transform: translateX(0);
-  }
+/* Scrollbars discretos */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
-.animate-pulse-ring {
-  animation: pulse-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
-}
-
-.animate-fade-up {
-  animation: fade-up 340ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.animate-slide-in {
-  animation: slide-in-right 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-/* Scrollbar Refinement */
 ::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
 }
 
 ::-webkit-scrollbar-track {
@@ -211,4 +211,6 @@
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: 9999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
 }

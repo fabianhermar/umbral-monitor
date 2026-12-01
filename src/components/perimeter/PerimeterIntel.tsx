@@ -12,35 +12,28 @@
  */
 
 /**
- * ============================================================================
- * Componente de Seguridad — `PerimeterIntel`
- * ============================================================================
- * Inteligencia de perímetro (24h): barras proporcionales de Top IPs mitigadas,
- * acciones WAF/SDK, rutas atacadas y bitácora detallada de eventos en D1.
+ * Inteligencia de perímetro (24h): rankings proporcionales de IPs mitigadas,
+ * acciones de firewall/SDK, rutas objetivo y bitácora exportable de eventos.
  */
 
-import { Download, Globe2, ShieldBan, Terminal } from "lucide-react";
+import { Download, Globe2, Shield, ShieldBan, Terminal } from "lucide-react";
 import { useState } from "react";
+import { TONE_VAR, getActionTone } from "../../constants/status-meta";
 import type { SecurityResponse, SiteSummary } from "../../types/dashboard.types";
 import { exportSecurityEventsToCsv, exportSecurityEventsToJson } from "../../utils/export";
 import { InfoTip } from "../ui/InfoTip";
+import {
+  Badge,
+  Button,
+  Card,
+  CardHeader,
+  EmptyState,
+  Segmented,
+} from "../ui/primitives";
 
 interface PerimeterIntelProps {
   security: SecurityResponse | null;
   sites: SiteSummary[];
-}
-
-function getActionColors(action: string): { color: string; bg: string } {
-  if (action === "block") {
-    return { color: "var(--signal-crimson)", bg: "var(--signal-crimson-soft)" };
-  }
-  if (action === "rate_limit") {
-    return { color: "var(--signal-vermilion)", bg: "var(--signal-vermilion-soft)" };
-  }
-  if (action.includes("challenge")) {
-    return { color: "var(--signal-ochre)", bg: "var(--signal-ochre-soft)" };
-  }
-  return { color: "var(--signal-cobalt)", bg: "var(--signal-cobalt-soft)" };
 }
 
 export function PerimeterIntel({ security, sites }: PerimeterIntelProps) {
@@ -59,86 +52,85 @@ export function PerimeterIntel({ security, sites }: PerimeterIntelProps) {
       : security.events.filter((ev) => ev.action === actionFilter);
 
   const availableActions = Array.from(new Set(security.events.map((e) => e.action)));
+  const filterOptions = [
+    { value: "all", label: `Todos (${security.events.length})` },
+    ...availableActions.map((act) => ({ value: act, label: act })),
+  ];
 
   return (
-    <div className="animate-fade-up space-y-5">
+    <div className="space-y-5">
+      {/* Tarjetas de ranking (24h) */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <section className="umbral-panel rounded-2xl p-5">
+        {/* Top IPs */}
+        <Card className="p-5">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.16em] text-[var(--ink-muted)] uppercase">
-              <Globe2 className="h-4 w-4 text-[var(--signal-vermilion)]" />
-              Top IPs Mitigadas
-            </div>
-            <span className="font-mono text-[10px] text-[var(--ink-muted)]">24H</span>
+            <span className="inline-flex items-center gap-2 text-xs font-medium text-ink-2">
+              <Globe2 className="h-4 w-4 text-accent" />
+              Top IPs mitigadas
+            </span>
+            <span className="font-mono text-[11px] text-ink-3">24h</span>
           </div>
 
           {security.topIps.length === 0 ? (
-            <p className="mt-6 text-xs text-[var(--ink-muted)]">Sin IPs bloqueadas en 24h.</p>
+            <p className="mt-6 text-xs text-ink-3">Sin IPs bloqueadas en las últimas 24h.</p>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-2.5">
               {security.topIps.map((item) => (
                 <div key={`${item.ip}-${item.country}`} className="space-y-1">
-                  <div className="flex items-center justify-between font-mono text-xs">
-                    <span className="text-[var(--ink-primary)]">
-                      {item.ip}{" "}
-                      {item.country && (
-                        <span className="ml-1 rounded bg-[var(--bg-inset)] px-1.5 py-0.5 text-[10px] text-[var(--ink-muted)]">
-                          {item.country}
-                        </span>
-                      )}
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-ink">
+                      <span className="truncate">{item.ip}</span>
+                      {item.country && <Badge tone="neutral">{item.country}</Badge>}
                     </span>
-                    <span className="font-semibold text-[var(--signal-vermilion)]">
+                    <span className="font-mono font-medium tabular-nums text-ink-2">
                       {item.count}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-inset)]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
                     <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.max(10, (item.count / maxIp) * 100)}%`,
-                        backgroundColor: "var(--signal-vermilion)",
-                      }}
+                      className="h-full rounded-full bg-accent/80"
+                      style={{ width: `${Math.max(8, (item.count / maxIp) * 100)}%` }}
                     />
                   </div>
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </Card>
 
-        <section className="umbral-panel rounded-2xl p-5">
+        {/* Acciones de defensa */}
+        <Card className="p-5">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.16em] text-[var(--ink-muted)] uppercase">
-              <ShieldBan className="h-4 w-4 text-[var(--signal-ochre)]" />
-              Acciones de Defensa
+            <span className="inline-flex items-center gap-2 text-xs font-medium text-ink-2">
+              <ShieldBan className="h-4 w-4 text-warn" />
+              Acciones de defensa
               <InfoTip glossaryKey="waf-challenge" />
-            </div>
-            <span className="font-mono text-[10px] text-[var(--ink-muted)]">WAF / SDK</span>
+            </span>
+            <span className="font-mono text-[11px] text-ink-3">WAF · SDK</span>
           </div>
 
           {security.actionsBreakdown.length === 0 ? (
-            <p className="mt-6 text-xs text-[var(--ink-muted)]">Sin acciones registradas.</p>
+            <p className="mt-6 text-xs text-ink-3">Sin acciones registradas en 24h.</p>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-2.5">
               {security.actionsBreakdown.map((item) => {
-                const st = getActionColors(item.action);
+                const tone = getActionTone(item.action);
                 return (
                   <div key={item.action} className="space-y-1">
-                    <div className="flex items-center justify-between font-mono text-xs">
-                      <span
-                        className="rounded px-2 py-0.5 text-[11px] font-medium"
-                        style={{ color: st.color, backgroundColor: st.bg }}
-                      >
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <Badge tone={tone} className="font-mono">
                         {item.action}
+                      </Badge>
+                      <span className="font-mono font-medium tabular-nums text-ink-2">
+                        {item.count}
                       </span>
-                      <span className="font-semibold text-[var(--ink-primary)]">{item.count}</span>
                     </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-inset)]">
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
                       <div
                         className="h-full rounded-full"
                         style={{
-                          width: `${Math.max(10, (item.count / maxAction) * 100)}%`,
-                          backgroundColor: st.color,
+                          width: `${Math.max(8, (item.count / maxAction) * 100)}%`,
+                          backgroundColor: TONE_VAR[tone],
                         }}
                       />
                     </div>
@@ -147,153 +139,130 @@ export function PerimeterIntel({ security, sites }: PerimeterIntelProps) {
               })}
             </div>
           )}
-        </section>
+        </Card>
 
-        <section className="umbral-panel rounded-2xl p-5">
+        {/* Rutas objetivo */}
+        <Card className="p-5">
           <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.16em] text-[var(--ink-muted)] uppercase">
-              <Terminal className="h-4 w-4 text-[var(--signal-cobalt)]" />
-              Rutas Objetivo
-            </div>
-            <span className="font-mono text-[10px] text-[var(--ink-muted)]">TOP PATHS</span>
+            <span className="inline-flex items-center gap-2 text-xs font-medium text-ink-2">
+              <Terminal className="h-4 w-4 text-info" />
+              Rutas objetivo
+            </span>
+            <span className="font-mono text-[11px] text-ink-3">Top paths</span>
           </div>
 
           {security.topPaths.length === 0 ? (
-            <p className="mt-6 text-xs text-[var(--ink-muted)]">Sin rutas objetivo en 24h.</p>
+            <p className="mt-6 text-xs text-ink-3">Sin rutas objetivo registradas en 24h.</p>
           ) : (
-            <div className="mt-4 space-y-3">
+            <div className="mt-4 space-y-2.5">
               {security.topPaths.map((item) => (
                 <div key={item.path} className="space-y-1">
-                  <div className="flex items-center justify-between gap-2 font-mono text-xs">
-                    <span className="truncate text-[var(--ink-primary)]">{item.path}</span>
-                    <span className="shrink-0 font-semibold text-[var(--signal-cobalt)]">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <span className="truncate font-mono text-ink" title={item.path}>
+                      {item.path}
+                    </span>
+                    <span className="shrink-0 font-mono font-medium tabular-nums text-ink-2">
                       {item.count}
                     </span>
                   </div>
-                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-[var(--bg-inset)]">
+                  <div className="h-1.5 w-full overflow-hidden rounded-full bg-inset">
                     <div
-                      className="h-full rounded-full"
-                      style={{
-                        width: `${Math.max(10, (item.count / maxPath) * 100)}%`,
-                        backgroundColor: "var(--signal-cobalt)",
-                      }}
+                      className="h-full rounded-full bg-info/80"
+                      style={{ width: `${Math.max(8, (item.count / maxPath) * 100)}%` }}
                     />
                   </div>
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </Card>
       </div>
 
-      <section className="umbral-panel overflow-hidden rounded-2xl">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-subtle)] p-5">
-          <div>
-            <span className="font-mono text-[10px] tracking-[0.18em] text-[var(--ink-muted)] uppercase">
-              03 // BITÁCORA PERIMETRAL D1
-            </span>
-            <h3 className="mt-0.5 text-base font-semibold text-[var(--ink-primary)]">
-              Eventos de Firewall, Bots y Rate Limiting
-            </h3>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => setActionFilter("all")}
-              className={`rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
-                actionFilter === "all"
-                  ? "bg-[var(--ink-primary)] font-semibold text-[var(--ink-inverse)]"
-                  : "border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--ink-secondary)]"
-              }`}
-            >
-              Todos ({security.events.length})
-            </button>
-            {availableActions.map((act) => (
-              <button
-                key={act}
-                type="button"
-                onClick={() => setActionFilter(act)}
-                className={`rounded-lg px-2.5 py-1 font-mono text-[11px] transition ${
-                  actionFilter === act
-                    ? "bg-[var(--ink-primary)] font-semibold text-[var(--ink-inverse)]"
-                    : "border border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[var(--ink-secondary)]"
-                }`}
-              >
-                {act}
-              </button>
-            ))}
-
-            {filteredEvents.length > 0 && (
+      {/* Tabla detallada de eventos */}
+      <Card className="overflow-hidden">
+        <CardHeader
+          title="Bitácora de eventos perimetrales"
+          description="Registros capturados desde Cloudflare Firewall, Bot Management, Rate Limiting y tu SDK."
+          action={
+            filteredEvents.length > 0 ? (
               <>
-                <button
-                  type="button"
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => exportSecurityEventsToCsv(filteredEvents)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 >
-                  <Download className="h-3 w-3" />
+                  <Download className="h-3.5 w-3.5" />
                   CSV
-                </button>
-                <button
-                  type="button"
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => exportSecurityEventsToJson(filteredEvents)}
-                  className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-inset)] px-2.5 py-1 font-mono text-[11px] text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                 >
-                  <Download className="h-3 w-3" />
+                  <Download className="h-3.5 w-3.5" />
                   JSON
-                </button>
+                </Button>
               </>
-            )}
+            ) : undefined
+          }
+        />
+
+        {availableActions.length > 0 && (
+          <div className="border-b border-line bg-surface-2 px-5 py-2.5">
+            <Segmented
+              options={filterOptions}
+              value={actionFilter}
+              onChange={setActionFilter}
+            />
           </div>
-        </div>
+        )}
 
         {filteredEvents.length === 0 ? (
-          <div className="p-10 text-center text-xs text-[var(--ink-muted)]">
-            No hay eventos perimetrales registrados para este filtro.
-          </div>
+          <EmptyState
+            icon={Shield}
+            title="Sin eventos perimetrales"
+            description="No hay bloqueos o retos registrados para el filtro seleccionado."
+          />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-left font-mono text-xs">
-              <thead className="border-b border-[var(--border-subtle)] bg-[var(--bg-inset)] text-[10px] tracking-wider text-[var(--ink-muted)] uppercase">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-line bg-surface-2 text-[11px] font-medium text-ink-3">
                 <tr>
-                  <th className="px-5 py-3">Timestamp</th>
-                  <th className="px-4 py-3">Host</th>
-                  <th className="px-4 py-3">Acción</th>
-                  <th className="px-4 py-3">Origen</th>
-                  <th className="px-4 py-3">Petición</th>
-                  <th className="px-5 py-3">Regla</th>
+                  <th className="px-5 py-2.5 font-medium">Fecha y hora</th>
+                  <th className="px-4 py-2.5 font-medium">Dominio</th>
+                  <th className="px-4 py-2.5 font-medium">Acción</th>
+                  <th className="px-4 py-2.5 font-medium">Origen</th>
+                  <th className="px-4 py-2.5 font-medium">Petición</th>
+                  <th className="px-5 py-2.5 font-medium">Fuente / Regla</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[var(--border-subtle)]">
+              <tbody className="divide-y divide-line font-mono text-[12px]">
                 {filteredEvents.map((ev) => {
-                  const st = getActionColors(ev.action);
+                  const tone = getActionTone(ev.action);
                   return (
-                    <tr key={ev.id} className="transition hover:bg-[var(--bg-surface-hover)]">
-                      <td className="whitespace-nowrap px-5 py-3 text-[var(--ink-muted)]">
+                    <tr key={ev.id} className="transition-colors hover:bg-hover/50">
+                      <td className="whitespace-nowrap px-5 py-2.5 tabular-nums text-ink-3">
                         {new Date(ev.occurred_at).toLocaleString("es-MX")}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-[var(--ink-primary)]">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-ink">
                         {ev.host ?? siteMap.get(ev.site_id) ?? ev.site_id}
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3">
-                        <span
-                          className="rounded px-2 py-0.5 text-[10.5px] font-semibold"
-                          style={{ color: st.color, backgroundColor: st.bg }}
-                        >
+                      <td className="whitespace-nowrap px-4 py-2.5">
+                        <Badge tone={tone} className="font-mono">
                           {ev.action}
-                        </span>
+                        </Badge>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-3 text-[var(--ink-secondary)]">
+                      <td className="whitespace-nowrap px-4 py-2.5 text-ink-2">
                         {ev.client_ip ?? "—"}
                         {ev.country ? ` · ${ev.country}` : ""}
                       </td>
-                      <td className="max-w-xs truncate px-4 py-3 text-[var(--ink-primary)]">
-                        <span className="text-[var(--ink-muted)]">{ev.method ?? "REQ"} </span>
+                      <td className="max-w-xs truncate px-4 py-2.5 text-ink">
+                        <span className="text-ink-3">{ev.method ?? "REQ"} </span>
                         {ev.path ?? "/"}
                       </td>
-                      <td className="whitespace-nowrap px-5 py-3 text-[var(--ink-muted)]">
+                      <td className="whitespace-nowrap px-5 py-2.5 text-ink-3">
                         {ev.rule_source ?? ev.source}
-                        {ev.rule_id ? ` / ${ev.rule_id}` : ""}
+                        {ev.rule_id ? ` · ${ev.rule_id}` : ""}
                       </td>
                     </tr>
                   );
@@ -302,7 +271,7 @@ export function PerimeterIntel({ security, sites }: PerimeterIntelProps) {
             </table>
           </div>
         )}
-      </section>
+      </Card>
     </div>
   );
 }

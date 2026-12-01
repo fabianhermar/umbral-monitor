@@ -30,7 +30,13 @@ export type IncidentSeverity = "low" | "medium" | "high" | "critical";
 export type IncidentStatus = "open" | "investigating" | "resolved";
 export type SiteOperationalStatus = "up" | "degraded" | "down" | "under_attack" | "unknown";
 export type ThemeMode = "obsidian" | "alabaster";
-export type NavSection = "pulse" | "incidents" | "perimeter" | "telemetry";
+export type NavSection =
+  | "pulse"
+  | "audience"
+  | "vitals"
+  | "incidents"
+  | "perimeter"
+  | "telemetry";
 
 export interface UptimeBarPoint {
   checkedAt: string;
@@ -194,4 +200,101 @@ export interface SiteDeepDiagnostics {
     hasSpfOrDmarc: boolean;
   };
   hasSecurityTxt: boolean;
+}
+
+export interface AudienceArrivalItem {
+  id: string;
+  occurredAt: string;
+  siteId: string;
+  host: string;
+  path: string;
+  country: string;
+  city: string | null;
+  region: string | null;
+  referrerSource: string;
+  deviceType: string;
+  browser: string;
+  os: string;
+}
+
+export interface AudienceResponse {
+  windowHours: number;
+  realtime: {
+    activeVisitors5m: number;
+    pageviews5m: number;
+    activePages: Array<{ path: string; visitors: number }>;
+    recentArrivals: AudienceArrivalItem[];
+  };
+  kpis: {
+    uniqueVisitors: number;
+    totalPageviews: number;
+    viewsPerVisitor: number;
+    bounceRatePct: number;
+  };
+  edgeTraffic: {
+    totalRequests: number;
+    cachedRequests: number;
+    cacheHitRatioPct: number;
+    bandwidthBytes: number;
+  };
+  series: Array<{ bucket: string; visitors: number; pageviews: number }>;
+  countries: Array<{ country: string; visitors: number; pageviews: number }>;
+  cities: Array<{ city: string; country: string; region: string | null; visitors: number }>;
+  referrers: Array<{ source: string; visitors: number; pageviews: number }>;
+  topPages: Array<{ path: string; host: string; visitors: number; pageviews: number }>;
+  devices: Array<{ device: string; visitors: number }>;
+  browsers: Array<{ browser: string; visitors: number }>;
+  operatingSystems: Array<{ os: string; visitors: number }>;
+}
+
+export type VitalMetricKey = "lcp" | "inp" | "cls" | "fcp" | "ttfb" | "load";
+export type VitalRating = "good" | "needs-improvement" | "poor" | "empty";
+export type VitalsDeviceFilter = "all" | "desktop" | "mobile";
+
+export interface VitalMetricSummary {
+  p50: number | null;
+  p75: number | null;
+  p95: number | null;
+  samples: number;
+  rating: VitalRating;
+  goodPct: number;
+  needsImprovementPct: number;
+  poorPct: number;
+}
+
+export interface SpeedInsightsResponse {
+  windowHours: number;
+  deviceFilter: VitalsDeviceFilter;
+  sampleCount: number;
+  realExperienceScore: number | null;
+  scoreRating: VitalRating;
+  metrics: Record<VitalMetricKey, VitalMetricSummary>;
+  series: Array<{
+    bucket: string;
+    samples: number;
+    resScore: number | null;
+    lcpP75: number | null;
+    fcpP75: number | null;
+    inpP75: number | null;
+    ttfbP75: number | null;
+  }>;
+  routes: Array<{
+    path: string;
+    host: string;
+    samples: number;
+    resScore: number;
+    rating: VitalRating;
+    lcpP75: number | null;
+    inpP75: number | null;
+    clsP75: number | null;
+    fcpP75: number | null;
+    ttfbP75: number | null;
+  }>;
+  countries: Array<{
+    country: string;
+    samples: number;
+    resScore: number;
+    lcpP75: number | null;
+    ttfbP75: number | null;
+  }>;
 }

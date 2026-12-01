@@ -14,6 +14,8 @@
 export type GlossaryGroup =
   | "estados"
   | "brujula"
+  | "audiencia"
+  | "vitals"
   | "incidencias"
   | "perimetro"
   | "telemetria"
@@ -33,6 +35,8 @@ export const GLOSSARY_GROUPS: Array<{ id: GlossaryGroup | "all"; label: string }
   { id: "all", label: "Todo" },
   { id: "estados", label: "Estados" },
   { id: "brujula", label: "Brújula (UP / HDR / DEF)" },
+  { id: "audiencia", label: "Audiencia en vivo" },
+  { id: "vitals", label: "Speed Insights (Web Vitals)" },
   { id: "incidencias", label: "Incidencias" },
   { id: "perimetro", label: "Perímetro y WAF" },
   { id: "telemetria", label: "Telemetría (P50 / P95)" },
@@ -380,6 +384,116 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     summary: "Inspección completa bajo demanda de DNS, redirección HTTPS, 7 cabeceras y security.txt.",
     details:
       "Consulta Cloudflare DNS-over-HTTPS (registros A, AAAA, CAA de restricción de certificados SSL y SPF/DMARC), verifica que HTTP sin cifrar redirija a HTTPS y revisa las 7 cabeceras modernas de seguridad.",
+  },
+  {
+    key: "audience-live",
+    term: "Visitantes Activos Ahora (5 min)",
+    shortTag: "Tiempo real",
+    group: "audiencia",
+    accent: "var(--signal-mint)",
+    summary: "Personas reales navegando en tus sitios durante los últimos 5 minutos.",
+    details:
+      "El beacon ligero (< 1 KB) envía una vista inicial y un pulso silencioso cada 30 segundos mientras la pestaña está visible. Descarta bots, crawlers y monitores sintéticos automáticamente.",
+  },
+  {
+    key: "visitor-hash",
+    term: "Visitantes Únicos (Zero-Cookies)",
+    shortTag: "Privacidad GDPR",
+    group: "audiencia",
+    accent: "var(--signal-cobalt)",
+    summary: "Conteo diario de personas reales sin cookies ni guardar direcciones IP.",
+    details:
+      "UMBRAL calcula en memoria un hash irreversible SHA-256(fecha_UTC + salt + siteId + IP + User-Agent) que rota cada 24 horas. No rastrea usuarios entre sitios ni requiere banners molestos de cookies.",
+  },
+  {
+    key: "bounce-rate",
+    term: "Tasa de Rebote (%)",
+    shortTag: "Interacción",
+    group: "audiencia",
+    accent: "var(--signal-ochre)",
+    summary: "Porcentaje de visitantes que abrieron una sola página y salieron en menos de 30 s.",
+    details:
+      "Un visitante que navega a otra ruta o permanece leyendo al menos 30 segundos (emitiendo heartbeat) cuenta como sesión interactiva no rebotada.",
+  },
+  {
+    key: "edge-cache-hit",
+    term: "Caché y Tráfico Edge (Cloudflare)",
+    shortTag: "Híbrido GraphQL",
+    group: "audiencia",
+    accent: "var(--signal-vermilion)",
+    summary: "Peticiones totales servidas por Cloudflare y porcentaje resuelto en caché.",
+    details:
+      "Complementa el beacon del navegador con las métricas de borde de Cloudflare GraphQL (httpRequests1mGroups): volumen total de activos, bytes transferidos y ahorro de carga hacia Vercel.",
+  },
+  {
+    key: "vital-res",
+    term: "RES — Real Experience Score (0–100)",
+    shortTag: "Speed Insights",
+    group: "vitals",
+    accent: "var(--signal-mint)",
+    summary: "Calificación real de velocidad percibida por tus visitantes (estándar P75).",
+    details:
+      "Calculado igual que Vercel Speed Insights sobre el percentil 75 de tus usuarios reales: pondera LCP (30%), INP (30%), CLS (25%) y FCP (15%). 90–100 = Óptimo, 50–89 = Mejorable, < 50 = Deficiente.",
+  },
+  {
+    key: "vital-lcp",
+    term: "LCP — Largest Contentful Paint",
+    shortTag: "Meta ≤ 2.5 s",
+    group: "vitals",
+    accent: "var(--signal-mint)",
+    summary: "Tiempo hasta que se renderiza el elemento visual más grande (hero, imagen o título).",
+    details:
+      "Mide cuándo el contenido principal de la página ya es visible para el usuario. Óptimo ≤ 2500 ms · Mejorable ≤ 4000 ms · Lento > 4000 ms.",
+  },
+  {
+    key: "vital-inp",
+    term: "INP — Interaction to Next Paint",
+    shortTag: "Meta ≤ 200 ms",
+    group: "vitals",
+    accent: "var(--signal-cobalt)",
+    summary: "Fluidez visual al hacer clic, tocar botones o escribir en la página.",
+    details:
+      "Métrica oficial de Google que reemplazó a FID. Evalúa cuánto tarda el navegador en pintar el siguiente fotograma tras una interacción del usuario. Óptimo ≤ 200 ms · Mejorable ≤ 500 ms · Lento > 500 ms.",
+  },
+  {
+    key: "vital-cls",
+    term: "CLS — Cumulative Layout Shift",
+    shortTag: "Meta ≤ 0.10",
+    group: "vitals",
+    accent: "var(--signal-ochre)",
+    summary: "Estabilidad visual: mide saltos inesperados del diseño mientras carga el contenido.",
+    details:
+      "Evita que el texto o los botones se muevan solos cuando cargan fuentes, anuncios o imágenes sin dimensiones fijas. Óptimo ≤ 0.10 · Mejorable ≤ 0.25 · Deficiente > 0.25.",
+  },
+  {
+    key: "vital-fcp",
+    term: "FCP — First Contentful Paint",
+    shortTag: "Meta ≤ 1.8 s",
+    group: "vitals",
+    accent: "var(--signal-mint)",
+    summary: "Tiempo hasta que aparece el primer texto o imagen en pantalla.",
+    details:
+      "Indica qué tan rápido percibe el visitante que la página empezó a cargar de verdad. Óptimo ≤ 1800 ms · Mejorable ≤ 3000 ms · Lento > 3000 ms.",
+  },
+  {
+    key: "vital-ttfb",
+    term: "TTFB — Time to First Byte",
+    shortTag: "Meta ≤ 800 ms",
+    group: "vitals",
+    accent: "var(--signal-cobalt)",
+    summary: "Tiempo que tarda el servidor / CDN en entregar el primer byte de respuesta.",
+    details:
+      "Suma DNS, conexión TLS y tiempo de ejecución SSR/Edge en Cloudflare + Vercel. Un TTFB alto suele indicar funciones serverless con cold start o consultas lentas a base de datos. Óptimo ≤ 800 ms.",
+  },
+  {
+    key: "vital-load",
+    term: "Carga Completa DOM (Load)",
+    shortTag: "Meta ≤ 2.8 s",
+    group: "vitals",
+    accent: "var(--ink-secondary)",
+    summary: "Tiempo total hasta que el documento y sus recursos críticos terminan de cargar.",
+    details:
+      "Medido con Navigation Timing API (loadEventEnd). Complementa los Core Web Vitals mostrando cuándo finaliza el ciclo completo de carga del navegador.",
   },
 ];
 

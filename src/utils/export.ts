@@ -19,7 +19,12 @@
  * bitácora de IPs/eventos de seguridad para auditorías o reglas de firewall.
  */
 
-import type { IncidentItem, SecurityEventItem } from "../types/dashboard.types";
+import type {
+  AudienceResponse,
+  IncidentItem,
+  SecurityEventItem,
+  SpeedInsightsResponse,
+} from "../types/dashboard.types";
 
 function escapeCsvCell(value: unknown): string {
   const str = value === null || value === undefined ? "" : String(value);
@@ -142,5 +147,99 @@ export function exportSecurityEventsToJson(events: SecurityEventItem[]): void {
     `umbral-perimetro-${stamp}.json`,
     "application/json;charset=utf-8",
     JSON.stringify(events, null, 2)
+  );
+}
+
+export function exportAudienceToCsv(audience: AudienceResponse): void {
+  const headers = [
+    "occurred_at",
+    "site_id",
+    "host",
+    "path",
+    "country",
+    "city",
+    "region",
+    "referrer_source",
+    "device_type",
+    "browser",
+    "os",
+  ];
+  const rows = audience.realtime.recentArrivals.map((ev) =>
+    [
+      ev.occurredAt,
+      ev.siteId,
+      ev.host,
+      ev.path,
+      ev.country,
+      ev.city ?? "",
+      ev.region ?? "",
+      ev.referrerSource,
+      ev.deviceType,
+      ev.browser,
+      ev.os,
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(
+    `umbral-audiencia-${stamp}.csv`,
+    "text/csv;charset=utf-8",
+    `\uFEFF${[headers.join(","), ...rows].join("\n")}`
+  );
+}
+
+export function exportAudienceToJson(audience: AudienceResponse): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(
+    `umbral-audiencia-${stamp}.json`,
+    "application/json;charset=utf-8",
+    JSON.stringify(audience, null, 2)
+  );
+}
+
+export function exportSpeedInsightsToCsv(vitals: SpeedInsightsResponse): void {
+  const headers = [
+    "path",
+    "host",
+    "samples",
+    "res_score",
+    "rating",
+    "lcp_p75_ms",
+    "inp_p75_ms",
+    "cls_p75",
+    "fcp_p75_ms",
+    "ttfb_p75_ms",
+  ];
+  const rows = vitals.routes.map((r) =>
+    [
+      r.path,
+      r.host,
+      r.samples,
+      r.resScore,
+      r.rating,
+      r.lcpP75 ?? "",
+      r.inpP75 ?? "",
+      r.clsP75 ?? "",
+      r.fcpP75 ?? "",
+      r.ttfbP75 ?? "",
+    ]
+      .map(escapeCsvCell)
+      .join(",")
+  );
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(
+    `umbral-speed-insights-${stamp}.csv`,
+    "text/csv;charset=utf-8",
+    `\uFEFF${[headers.join(","), ...rows].join("\n")}`
+  );
+}
+
+export function exportSpeedInsightsToJson(vitals: SpeedInsightsResponse): void {
+  const stamp = new Date().toISOString().slice(0, 10);
+  triggerBrowserDownload(
+    `umbral-speed-insights-${stamp}.json`,
+    "application/json;charset=utf-8",
+    JSON.stringify(vitals, null, 2)
   );
 }
