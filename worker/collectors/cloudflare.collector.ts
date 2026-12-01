@@ -20,6 +20,7 @@
  * persiste eventos WAF/DDoS/Rate-Limit en D1 y genera incidencias agrupadas.
  */
 
+import { upsertEdgeTrafficBucket } from "../repositories/analytics.repo";
 import { insertSecurityEventIgnoreDuplicate } from "../repositories/security-events.repo";
 import { updateCloudflareSyncTimestamp } from "../repositories/uptime.repo";
 import { findSiteByZoneAndHost, getSitesWithCloudflareZone } from "../security/allowlist";
@@ -42,10 +43,18 @@ interface CfFirewallEvent {
 }
 
 interface CfHttpGroup {
+  dimensions?: {
+    datetimeMinute?: string;
+  };
   sum?: {
     requests?: number;
+    cachedRequests?: number;
+    bytes?: number;
     threats?: number;
     responseStatusMap?: Array<{ edgeResponseStatus: number; requests: number }>;
+  };
+  uniq?: {
+    uniques?: number;
   };
 }
 
@@ -86,13 +95,21 @@ query SecuritySync($zoneTag: string!, $since: Time!, $until: Time!) {
         filter: { datetime_geq: $since, datetime_leq: $until }
         limit: 15
       ) {
+        dimensions {
+          datetimeMinute
+        }
         sum {
           requests
+          cachedRequests
+          bytes
           threats
           responseStatusMap {
             edgeResponseStatus
             requests
           }
+        }
+        uniq {
+          uniques
         }
       }
     }
@@ -255,6 +272,25 @@ export async function syncCloudflareSecurity(env: Env) {
       }
 
       const zoneSites = sitesWithZone.filter((s) => s.cloudflareZoneId === zoneTag);
+
+      // Sincronizar buckets de tráfico Edge y caché para la vista híbrida de Audiencia
+      for (const group of httpGroups) {
+        const minuteIso = group.dimensions?.datetimeMinute;
+        if (!minuteIso) continue;
+        for (const site of zoneSites) {
+          await upsertEdgeTrafficBucket(env.DB, {
+            bucketId: `${site.id}|${minuteIso}`,
+            siteId: site.id,
+            bucketTime: minuteIso,
+            requests: Number(group.sum?.requests ?? 0),
+            cachedRequests: Number(group.sum?.cachedRequests ?? 0),
+            bytes: Number(group.sum?.bytes ?? 0),
+            uniqueVisitors: Number(group.uniq?.uniques ?? 0),
+            threats: Number(group.sum?.threats ?? 0),
+          });
+        }
+      }
+
       if (total5xx >= 15 && zoneSites.length > 0) {
         const primarySite = zoneSites[0];
         await upsertIncident(env, {

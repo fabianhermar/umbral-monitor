@@ -554,3 +554,407 @@ export function buildDemoUptimeSeries(siteId?: string, hours = 24) {
 
   return checks;
 }
+
+export function buildDemoAudienceAnalytics(siteId?: string, hours = 24) {
+  const targetSites =
+    siteId && siteId !== "all" ? DEMO_SITES.filter((s) => s.id === siteId) : DEMO_SITES;
+  const siteScale = Math.max(0.28, targetSites.length / DEMO_SITES.length);
+  const timeScale =
+    hours <= 1 ? 0.08 : hours <= 24 ? 1 : hours <= 168 ? 5.4 : 18.5;
+  const factor = siteScale * timeScale;
+
+  const uniqueVisitors = Math.max(18, Math.round(1420 * factor));
+  const totalPageviews = Math.max(34, Math.round(uniqueVisitors * 2.45));
+  const activeVisitors5m = Math.max(3, Math.round(24 * siteScale));
+  const pageviews5m = Math.max(5, Math.round(activeVisitors5m * 1.9));
+
+  const bucketCount = hours <= 1 ? 12 : hours <= 24 ? 24 : hours <= 168 ? 14 : 30;
+  const stepMs = (hours * 3600_000) / bucketCount;
+  const nowMs = Date.now();
+
+  const series = Array.from({ length: bucketCount }).map((_, idx) => {
+    const wave = 0.65 + 0.35 * Math.sin((idx / bucketCount) * Math.PI * 2.2 + 0.8);
+    const v = Math.max(2, Math.round((uniqueVisitors / bucketCount) * wave * 1.15));
+    return {
+      bucket: new Date(nowMs - (bucketCount - idx) * stepMs).toISOString(),
+      visitors: v,
+      pageviews: Math.round(v * 2.35),
+    };
+  });
+
+  const scaleCount = (base: number) => Math.max(1, Math.round(base * factor));
+  const primaryDomain = targetSites[0]?.domain ?? "nova-cloud.demo";
+
+  return {
+    windowHours: hours,
+    realtime: {
+      activeVisitors5m,
+      pageviews5m,
+      activePages: [
+        { path: "/", visitors: Math.max(1, Math.round(activeVisitors5m * 0.38)) },
+        { path: "/pricing", visitors: Math.max(1, Math.round(activeVisitors5m * 0.24)) },
+        { path: "/docs/quickstart", visitors: Math.max(1, Math.round(activeVisitors5m * 0.18)) },
+        { path: "/changelog", visitors: Math.max(1, Math.round(activeVisitors5m * 0.12)) },
+        { path: "/login", visitors: Math.max(1, Math.round(activeVisitors5m * 0.08)) },
+      ],
+      recentArrivals: [
+        {
+          id: "an_demo_01",
+          occurredAt: new Date(nowMs - 14_000).toISOString(),
+          siteId: targetSites[0]?.id ?? "nova-web",
+          host: primaryDomain,
+          path: "/pricing",
+          country: "MX",
+          city: "Ciudad de México",
+          region: "CDMX",
+          referrerSource: "Google",
+          deviceType: "desktop",
+          browser: "Chrome",
+          os: "macOS",
+        },
+        {
+          id: "an_demo_02",
+          occurredAt: new Date(nowMs - 38_000).toISOString(),
+          siteId: targetSites[targetSites.length - 1]?.id ?? "nova-docs",
+          host: targetSites[targetSites.length - 1]?.domain ?? primaryDomain,
+          path: "/docs/quickstart",
+          country: "ES",
+          city: "Madrid",
+          region: "Madrid",
+          referrerSource: "GitHub",
+          deviceType: "desktop",
+          browser: "Firefox",
+          os: "Linux",
+        },
+        {
+          id: "an_demo_03",
+          occurredAt: new Date(nowMs - 75_000).toISOString(),
+          siteId: targetSites[0]?.id ?? "nova-web",
+          host: primaryDomain,
+          path: "/",
+          country: "US",
+          city: "Austin",
+          region: "Texas",
+          referrerSource: "X / Twitter",
+          deviceType: "mobile",
+          browser: "Safari",
+          os: "iOS",
+        },
+        {
+          id: "an_demo_04",
+          occurredAt: new Date(nowMs - 118_000).toISOString(),
+          siteId: targetSites[0]?.id ?? "nova-web",
+          host: primaryDomain,
+          path: "/changelog",
+          country: "CO",
+          city: "Bogotá",
+          region: "Cundinamarca",
+          referrerSource: "Directo",
+          deviceType: "desktop",
+          browser: "Chrome",
+          os: "Windows",
+        },
+        {
+          id: "an_demo_05",
+          occurredAt: new Date(nowMs - 165_000).toISOString(),
+          siteId: targetSites[0]?.id ?? "nova-web",
+          host: primaryDomain,
+          path: "/pricing",
+          country: "AR",
+          city: "Buenos Aires",
+          region: "CABA",
+          referrerSource: "LinkedIn",
+          deviceType: "mobile",
+          browser: "Chrome",
+          os: "Android",
+        },
+        {
+          id: "an_demo_06",
+          occurredAt: new Date(nowMs - 220_000).toISOString(),
+          siteId: targetSites[0]?.id ?? "nova-web",
+          host: primaryDomain,
+          path: "/docs/security",
+          country: "MX",
+          city: "Monterrey",
+          region: "Nuevo León",
+          referrerSource: "Hacker News",
+          deviceType: "desktop",
+          browser: "Edge",
+          os: "Windows",
+        },
+      ],
+    },
+    kpis: {
+      uniqueVisitors,
+      totalPageviews,
+      viewsPerVisitor: Number((totalPageviews / uniqueVisitors).toFixed(2)),
+      bounceRatePct: 36,
+    },
+    edgeTraffic: {
+      totalRequests: totalPageviews * 6,
+      cachedRequests: Math.round(totalPageviews * 6 * 0.914),
+      cacheHitRatioPct: 91.4,
+      bandwidthBytes: totalPageviews * 148_000,
+    },
+    series,
+    countries: [
+      { country: "MX", visitors: scaleCount(480), pageviews: scaleCount(1190) },
+      { country: "US", visitors: scaleCount(310), pageviews: scaleCount(760) },
+      { country: "ES", visitors: scaleCount(215), pageviews: scaleCount(530) },
+      { country: "CO", visitors: scaleCount(145), pageviews: scaleCount(340) },
+      { country: "AR", visitors: scaleCount(118), pageviews: scaleCount(275) },
+      { country: "CL", visitors: scaleCount(84), pageviews: scaleCount(190) },
+      { country: "DE", visitors: scaleCount(68), pageviews: scaleCount(155) },
+    ],
+    cities: [
+      { city: "Ciudad de México", country: "MX", region: "CDMX", visitors: scaleCount(295) },
+      { city: "Madrid", country: "ES", region: "Madrid", visitors: scaleCount(142) },
+      { city: "Monterrey", country: "MX", region: "Nuevo León", visitors: scaleCount(114) },
+      { city: "Bogotá", country: "CO", region: "Cundinamarca", visitors: scaleCount(106) },
+      { city: "Austin", country: "US", region: "Texas", visitors: scaleCount(92) },
+      { city: "Buenos Aires", country: "AR", region: "CABA", visitors: scaleCount(88) },
+    ],
+    referrers: [
+      { source: "Directo", visitors: scaleCount(540), pageviews: scaleCount(1310) },
+      { source: "Google", visitors: scaleCount(410), pageviews: scaleCount(990) },
+      { source: "GitHub", visitors: scaleCount(215), pageviews: scaleCount(580) },
+      { source: "X / Twitter", visitors: scaleCount(140), pageviews: scaleCount(310) },
+      { source: "LinkedIn", visitors: scaleCount(75), pageviews: scaleCount(165) },
+      { source: "Hacker News", visitors: scaleCount(40), pageviews: scaleCount(125) },
+    ],
+    topPages: [
+      { path: "/", host: primaryDomain, visitors: scaleCount(790), pageviews: scaleCount(1180) },
+      { path: "/pricing", host: primaryDomain, visitors: scaleCount(420), pageviews: scaleCount(690) },
+      { path: "/docs/quickstart", host: primaryDomain, visitors: scaleCount(310), pageviews: scaleCount(640) },
+      { path: "/changelog", host: primaryDomain, visitors: scaleCount(195), pageviews: scaleCount(320) },
+      { path: "/docs/security", host: primaryDomain, visitors: scaleCount(148), pageviews: scaleCount(270) },
+      { path: "/login", host: primaryDomain, visitors: scaleCount(112), pageviews: scaleCount(190) },
+    ],
+    devices: [
+      { device: "desktop", visitors: scaleCount(895) },
+      { device: "mobile", visitors: scaleCount(465) },
+      { device: "tablet", visitors: scaleCount(60) },
+    ],
+    browsers: [
+      { browser: "Chrome", visitors: scaleCount(790) },
+      { browser: "Safari", visitors: scaleCount(340) },
+      { browser: "Firefox", visitors: scaleCount(155) },
+      { browser: "Edge", visitors: scaleCount(105) },
+      { browser: "Opera", visitors: scaleCount(30) },
+    ],
+    operatingSystems: [
+      { os: "Windows", visitors: scaleCount(520) },
+      { os: "macOS", visitors: scaleCount(395) },
+      { os: "iOS", visitors: scaleCount(275) },
+      { os: "Android", visitors: scaleCount(165) },
+      { os: "Linux", visitors: scaleCount(65) },
+    ],
+  };
+}
+
+export function buildDemoSpeedInsights(
+  siteId?: string,
+  hours = 24,
+  device: "all" | "desktop" | "mobile" = "all"
+) {
+  const isStore = siteId === "nova-store";
+  const isMobile = device === "mobile";
+  const isDesktop = device === "desktop";
+
+  // Penalización realista en móvil y en tienda pesada
+  const mult = (isMobile ? 1.32 : isDesktop ? 0.84 : 1) * (isStore ? 1.25 : 1);
+  const sampleBase = hours <= 24 ? 1180 : hours <= 168 ? 6840 : 24900;
+  const sampleCount = Math.round(
+    sampleBase * (siteId && siteId !== "all" ? 0.3 : 1) * (device === "all" ? 1 : 0.52)
+  );
+
+  const lcpP75 = Math.round(1680 * mult);
+  const fcpP75 = Math.round(980 * mult);
+  const inpP75 = Math.round(118 * mult);
+  const clsP75 = Number((0.042 * (isStore ? 1.7 : 1) * (isMobile ? 1.2 : 1)).toFixed(3));
+  const ttfbP75 = Math.round(245 * mult);
+  const loadP75 = Math.round(2150 * mult);
+
+  const realExperienceScore = isStore
+    ? isMobile
+      ? 78
+      : 86
+    : isMobile
+      ? 89
+      : isDesktop
+        ? 97
+        : 94;
+
+  const scoreRating =
+    realExperienceScore >= 90
+      ? ("good" as const)
+      : realExperienceScore >= 50
+        ? ("needs-improvement" as const)
+        : ("poor" as const);
+
+  const bucketCount = hours <= 24 ? 24 : hours <= 168 ? 14 : 30;
+  const stepMs = (hours * 3600_000) / bucketCount;
+  const nowMs = Date.now();
+
+  const series = Array.from({ length: bucketCount }).map((_, idx) => {
+    const wave = Math.sin(idx * 0.55) * 0.08;
+    const bucketRes = Math.max(
+      55,
+      Math.min(99, Math.round(realExperienceScore - wave * 25))
+    );
+    return {
+      bucket: new Date(nowMs - (bucketCount - idx) * stepMs).toISOString(),
+      samples: Math.max(8, Math.round(sampleCount / bucketCount)),
+      resScore: bucketRes,
+      lcpP75: Math.round(lcpP75 * (1 + wave)),
+      fcpP75: Math.round(fcpP75 * (1 + wave * 0.8)),
+      inpP75: Math.round(inpP75 * (1 + wave * 0.9)),
+      ttfbP75: Math.round(ttfbP75 * (1 + wave * 0.7)),
+    };
+  });
+
+  const primaryDomain =
+    (siteId && siteId !== "all"
+      ? DEMO_SITES.find((s) => s.id === siteId)?.domain
+      : undefined) ?? "nova-cloud.demo";
+
+  return {
+    windowHours: hours,
+    deviceFilter: device,
+    sampleCount,
+    realExperienceScore,
+    scoreRating,
+    metrics: {
+      lcp: {
+        p50: Math.round(lcpP75 * 0.76),
+        p75: lcpP75,
+        p95: Math.round(lcpP75 * 1.48),
+        samples: sampleCount,
+        rating: lcpP75 <= 2500 ? "good" : lcpP75 <= 4000 ? "needs-improvement" : "poor",
+        goodPct: isMobile ? 84 : 93,
+        needsImprovementPct: isMobile ? 12 : 5,
+        poorPct: isMobile ? 4 : 2,
+      },
+      inp: {
+        p50: Math.round(inpP75 * 0.68),
+        p75: inpP75,
+        p95: Math.round(inpP75 * 1.65),
+        samples: Math.round(sampleCount * 0.78),
+        rating: inpP75 <= 200 ? "good" : inpP75 <= 500 ? "needs-improvement" : "poor",
+        goodPct: isMobile ? 87 : 95,
+        needsImprovementPct: isMobile ? 10 : 4,
+        poorPct: isMobile ? 3 : 1,
+      },
+      cls: {
+        p50: Number((clsP75 * 0.5).toFixed(3)),
+        p75: clsP75,
+        p95: Number((clsP75 * 1.9).toFixed(3)),
+        samples: sampleCount,
+        rating: clsP75 <= 0.1 ? "good" : clsP75 <= 0.25 ? "needs-improvement" : "poor",
+        goodPct: isStore ? 82 : 96,
+        needsImprovementPct: isStore ? 13 : 3,
+        poorPct: isStore ? 5 : 1,
+      },
+      fcp: {
+        p50: Math.round(fcpP75 * 0.74),
+        p75: fcpP75,
+        p95: Math.round(fcpP75 * 1.45),
+        samples: sampleCount,
+        rating: fcpP75 <= 1800 ? "good" : fcpP75 <= 3000 ? "needs-improvement" : "poor",
+        goodPct: 92,
+        needsImprovementPct: 6,
+        poorPct: 2,
+      },
+      ttfb: {
+        p50: Math.round(ttfbP75 * 0.72),
+        p75: ttfbP75,
+        p95: Math.round(ttfbP75 * 1.6),
+        samples: sampleCount,
+        rating: ttfbP75 <= 800 ? "good" : ttfbP75 <= 1800 ? "needs-improvement" : "poor",
+        goodPct: 95,
+        needsImprovementPct: 4,
+        poorPct: 1,
+      },
+      load: {
+        p50: Math.round(loadP75 * 0.78),
+        p75: loadP75,
+        p95: Math.round(loadP75 * 1.5),
+        samples: sampleCount,
+        rating: loadP75 <= 2800 ? "good" : loadP75 <= 5000 ? "needs-improvement" : "poor",
+        goodPct: isMobile ? 81 : 91,
+        needsImprovementPct: isMobile ? 14 : 7,
+        poorPct: 5,
+      },
+    },
+    series,
+    routes: [
+      {
+        path: "/",
+        host: primaryDomain,
+        samples: Math.round(sampleCount * 0.34),
+        resScore: Math.min(99, realExperienceScore + 3),
+        rating: "good" as const,
+        lcpP75: Math.round(lcpP75 * 0.86),
+        inpP75: Math.round(inpP75 * 0.85),
+        clsP75: 0.024,
+        fcpP75: Math.round(fcpP75 * 0.84),
+        ttfbP75: Math.round(ttfbP75 * 0.88),
+      },
+      {
+        path: "/docs/quickstart",
+        host: primaryDomain,
+        samples: Math.round(sampleCount * 0.22),
+        resScore: 98,
+        rating: "good" as const,
+        lcpP75: Math.round(lcpP75 * 0.72),
+        inpP75: 68,
+        clsP75: 0.011,
+        fcpP75: Math.round(fcpP75 * 0.75),
+        ttfbP75: Math.round(ttfbP75 * 0.74),
+      },
+      {
+        path: "/pricing",
+        host: primaryDomain,
+        samples: Math.round(sampleCount * 0.19),
+        resScore: Math.min(97, realExperienceScore),
+        rating: realExperienceScore >= 90 ? ("good" as const) : ("needs-improvement" as const),
+        lcpP75,
+        inpP75,
+        clsP75,
+        fcpP75,
+        ttfbP75,
+      },
+      {
+        path: "/checkout",
+        host: "store.nova-cloud.demo",
+        samples: Math.round(sampleCount * 0.14),
+        resScore: isMobile ? 71 : 79,
+        rating: "needs-improvement" as const,
+        lcpP75: Math.round(lcpP75 * 1.55),
+        inpP75: Math.round(inpP75 * 1.75),
+        clsP75: 0.138,
+        fcpP75: Math.round(fcpP75 * 1.38),
+        ttfbP75: Math.round(ttfbP75 * 1.42),
+      },
+      {
+        path: "/changelog",
+        host: primaryDomain,
+        samples: Math.round(sampleCount * 0.11),
+        resScore: 95,
+        rating: "good" as const,
+        lcpP75: Math.round(lcpP75 * 0.88),
+        inpP75: 84,
+        clsP75: 0.018,
+        fcpP75: Math.round(fcpP75 * 0.86),
+        ttfbP75: Math.round(ttfbP75 * 0.82),
+      },
+    ],
+    countries: [
+      { country: "MX", samples: Math.round(sampleCount * 0.36), resScore: 95, lcpP75: Math.round(lcpP75 * 0.92), ttfbP75: Math.round(ttfbP75 * 0.88) },
+      { country: "US", samples: Math.round(sampleCount * 0.24), resScore: 97, lcpP75: Math.round(lcpP75 * 0.84), ttfbP75: Math.round(ttfbP75 * 0.76) },
+      { country: "ES", samples: Math.round(sampleCount * 0.16), resScore: 92, lcpP75: Math.round(lcpP75 * 1.04), ttfbP75: Math.round(ttfbP75 * 1.12) },
+      { country: "CO", samples: Math.round(sampleCount * 0.11), resScore: 90, lcpP75: Math.round(lcpP75 * 1.1), ttfbP75: Math.round(ttfbP75 * 1.18) },
+      { country: "AR", samples: Math.round(sampleCount * 0.08), resScore: 88, lcpP75: Math.round(lcpP75 * 1.18), ttfbP75: Math.round(ttfbP75 * 1.28) },
+    ],
+  };
+}

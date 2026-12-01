@@ -179,9 +179,25 @@ export async function resolveIncidentByFingerprint(
 export async function pruneOldRecords(env: Env): Promise<void> {
   const retentionDays = Math.max(7, Number(env.RETENTION_DAYS ?? "90") || 90);
   const cutoff = new Date(Date.now() - retentionDays * 86_400_000).toISOString();
+  const analyticsCutoff30d = new Date(Date.now() - 30 * 86_400_000).toISOString();
 
   await env.DB.batch([
     env.DB.prepare("DELETE FROM uptime_checks WHERE checked_at < ?").bind(cutoff),
     env.DB.prepare("DELETE FROM security_events WHERE occurred_at < ?").bind(cutoff),
   ]);
+
+  // Purga automática de 30 días para analíticas de audiencia, Speed Insights y tráfico Edge
+  try {
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM analytics_events WHERE occurred_at < ?").bind(analyticsCutoff30d),
+      env.DB.prepare("DELETE FROM edge_traffic_buckets WHERE bucket_time < ?").bind(
+        analyticsCutoff30d
+      ),
+      env.DB.prepare("DELETE FROM web_vitals_events WHERE occurred_at < ?").bind(
+        analyticsCutoff30d
+      ),
+    ]);
+  } catch {
+    // Ignorar si las tablas de las migraciones 0003/0004 aún no se han creado en remoto
+  }
 }

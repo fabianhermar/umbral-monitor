@@ -23,7 +23,9 @@ import { Hono } from "hono";
 import { VALID_STATUSES } from "../constants/security";
 import {
   addDemoNote,
+  buildDemoAudienceAnalytics,
   buildDemoOverview,
+  buildDemoSpeedInsights,
   buildDemoUptimeSeries,
   DEMO_SITES,
   getDemoIncidents,
@@ -210,6 +212,21 @@ demoRoutes.get("/uptime", (c) => {
   const siteId = c.req.query("siteId")?.trim();
   const hours = Math.min(168, Math.max(1, Number(c.req.query("hours") ?? "24") || 24));
   return c.json({ checks: buildDemoUptimeSeries(siteId, hours) });
+});
+
+demoRoutes.get("/analytics", (c) => {
+  const siteId = c.req.query("siteId")?.trim();
+  const hours = Math.min(720, Math.max(1, Number(c.req.query("hours") ?? "24") || 24));
+  return c.json(buildDemoAudienceAnalytics(siteId, hours));
+});
+
+demoRoutes.get("/vitals", (c) => {
+  const siteId = c.req.query("siteId")?.trim();
+  const hours = Math.min(720, Math.max(1, Number(c.req.query("hours") ?? "24") || 24));
+  const rawDevice = c.req.query("device")?.trim();
+  const device: "all" | "desktop" | "mobile" =
+    rawDevice === "desktop" || rawDevice === "mobile" ? rawDevice : "all";
+  return c.json(buildDemoSpeedInsights(siteId, hours, device));
 });
 
 demoRoutes.post("/checks/run", (c) => {

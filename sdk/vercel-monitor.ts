@@ -194,3 +194,57 @@ export async function reportSecurityBlock(
     metadata: extra,
   });
 }
+
+/**
+ * Registra opcionalmente una vista de página desde Middleware / Edge de Vercel
+ * hacia `/api/beacon` sin cookies ni exponer secretos en el cliente.
+ */
+export async function reportPageview(req: Request): Promise<boolean> {
+  const ingestUrl = readEnv("MONITOR_INGEST_URL");
+  const siteId = readEnv("MONITOR_SITE_ID");
+  if (!ingestUrl || !siteId) return false;
+
+  try {
+    const beaconUrl = ingestUrl.replace(/\/api\/ingest\/?$/, "/api/beacon");
+    const { hostname, pathname } = safeParseRequestUrl(req);
+    const parsedFull = (() => {
+      try {
+        return new URL(req.url, `https://${hostname ?? "localhost"}`);
+      } catch {
+        return null;
+      }
+    })();
+
+    const clientIp =
+      req.headers.get("cf-connecting-ip") ??
+      req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ??
+      "";
+    const country =
+      req.headers.get("cf-ipcountry") ??
+      req.headers.get("x-vercel-ip-country") ??
+      "";
+
+    const res = await fetch(beaconUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "user-agent": req.headers.get("user-agent") ?? "",
+        ...(clientIp ? { "x-forwarded-ip": clientIp } : {}),
+        ...(country ? { "cf-ipcountry": country } : {}),
+      },
+      body: JSON.stringify({
+        siteId,
+        type: "pageview",
+        host: hostname,
+        path: pathname,
+        referrer: req.headers.get("referer") ?? undefined,
+        utmSource: parsedFull?.searchParams.get("utm_source") ?? undefined,
+        language: req.headers.get("accept-language") ?? undefined,
+      }),
+      signal: AbortSignal.timeout(2500),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}

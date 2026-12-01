@@ -27,6 +27,7 @@ import { syncCloudflareSecurity } from "./collectors/cloudflare.collector";
 import { runUptimeChecks } from "./collectors/uptime.collector";
 import { syncVercelDeployments } from "./collectors/vercel.collector";
 import { securityHeadersMiddleware } from "./middlewares/security-headers";
+import { BEACON_CLIENT_SCRIPT, beaconRoutes } from "./routes/beacon.routes";
 import { dashboardRoutes } from "./routes/dashboard.routes";
 import { demoRoutes } from "./routes/demo.routes";
 import { healthRoutes } from "./routes/health.routes";
@@ -39,6 +40,22 @@ const app = new Hono<{ Bindings: Env }>();
 app.use("*", securityHeadersMiddleware);
 
 app.route("/api/health", healthRoutes);
+
+app.get("/beacon.js", (c) => {
+  return c.body(BEACON_CLIENT_SCRIPT, 200, {
+    "Content-Type": "application/javascript; charset=utf-8",
+    "Cache-Control": "public, max-age=3600",
+  });
+});
+
+app.all("/api/beacon", async (c) => {
+  if (c.env.DEMO_MODE === "true") {
+    return c.json({ error: "Beacon desactivado en Modo Demo público." }, 403);
+  }
+  const url = new URL(c.req.url);
+  url.pathname = "/";
+  return beaconRoutes.fetch(new Request(url.toString(), c.req.raw), c.env, c.executionCtx);
+});
 
 app.all("/api/ingest/*", async (c) => {
   if (c.env.DEMO_MODE === "true") {
@@ -90,13 +107,16 @@ export default {
     if (env.DEMO_MODE === "true") return;
 
     if (controller.cron === "*/5 * * * *") {
-      ctx.waitUntil(
-        Promise.allSettled([
-          syncCloudflareSecurity(env),
-          syncVercelDeployments(env),
-          pruneOldRecords(env),
-        ])
-      );
+      const now = new Date();
+      const tasks: Array<Promise<unknown>> = [
+        syncCloudflareSecurity(env),
+        syncVercelDeployments(env),
+      ];
+      // Ejecutar purga histórica solo 1 vez al día (03:00-03:04 UTC) para ahorrar lecturas D1
+      if (now.getUTCHours() === 3 && now.getUTCMinutes() < 5) {
+        tasks.push(pruneOldRecords(env));
+      }
+      ctx.waitUntil(Promise.allSettled(tasks));
       return;
     }
 

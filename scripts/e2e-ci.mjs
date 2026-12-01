@@ -247,6 +247,83 @@ async function runPrivateWorkerE2E() {
       body: JSON.stringify({ minutes: 0 }),
     });
     results.push(["E2E Privado: Modo Mantenimiento D1", muteRes.status === 200, muteRes.status]);
+
+    // 7. Analítica en tiempo real: /beacon.js + /api/beacon + /api/dashboard/analytics
+    const beaconScriptRes = await fetch(`${base}/beacon.js`);
+    const beaconHitRes = await fetch(`${base}/api/beacon`, {
+      method: "POST",
+      headers: {
+        Origin: `https://${CI_SITE_DOMAIN}`,
+        "Content-Type": "application/json",
+        "cf-ipcountry": "MX",
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+      },
+      body: JSON.stringify({
+        siteId: CI_SITE_ID,
+        type: "pageview",
+        host: CI_SITE_DOMAIN,
+        path: "/precios?token=oculto",
+        referrer: "https://www.google.com/",
+        screenWidth: 1440,
+        language: "es-MX",
+      }),
+    });
+    const analyticsRes = await fetch(
+      `${base}/api/dashboard/analytics?siteId=${CI_SITE_ID}&hours=24`,
+      { headers: authHeaders }
+    );
+    const analyticsJson = await analyticsRes.json();
+    results.push([
+      "E2E Privado: Beacon + Audiencia en vivo D1",
+      beaconScriptRes.status === 200 &&
+        beaconHitRes.status === 202 &&
+        analyticsRes.status === 200 &&
+        analyticsJson.realtime?.activeVisitors5m >= 1 &&
+        analyticsJson.topPages?.[0]?.path === "/precios",
+      `active=${analyticsJson.realtime?.activeVisitors5m}, topPath=${analyticsJson.topPages?.[0]?.path}`,
+    ]);
+
+    // 8. Speed Insights (Core Web Vitals reales en D1 -> cálculo P75 y RES)
+    const vitalsHitRes = await fetch(`${base}/api/beacon`, {
+      method: "POST",
+      headers: {
+        Origin: `https://${CI_SITE_DOMAIN}`,
+        "Content-Type": "application/json",
+        "cf-ipcountry": "MX",
+        "User-Agent":
+          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36",
+      },
+      body: JSON.stringify({
+        siteId: CI_SITE_ID,
+        type: "vitals",
+        host: CI_SITE_DOMAIN,
+        path: "/precios",
+        screenWidth: 1440,
+        vitals: {
+          lcp: 1540,
+          fcp: 820,
+          inp: 88,
+          cls: 0.025,
+          ttfb: 195,
+          load: 1920,
+          ect: "4g",
+        },
+      }),
+    });
+    const vitalsRes = await fetch(
+      `${base}/api/dashboard/vitals?siteId=${CI_SITE_ID}&hours=24&device=desktop`,
+      { headers: authHeaders }
+    );
+    const vitalsJson = await vitalsRes.json();
+    results.push([
+      "E2E Privado: Speed Insights (RES + LCP/INP/CLS/FCP/TTFB en D1)",
+      vitalsHitRes.status === 202 &&
+        vitalsRes.status === 200 &&
+        vitalsJson.realExperienceScore >= 90 &&
+        vitalsJson.metrics?.lcp?.p75 === 1540,
+      `RES=${vitalsJson.realExperienceScore}, LCP_P75=${vitalsJson.metrics?.lcp?.p75}ms`,
+    ]);
   } finally {
     killProcess(proc);
     await new Promise((r) => setTimeout(r, 400));
@@ -298,6 +375,21 @@ async function runDemoWorkerE2E() {
 
     const ingestRes = await fetch(`${base}/api/ingest`, { method: "POST" });
     results.push(["E2E Demo: /api/ingest bloqueado -> 403", ingestRes.status === 403, ingestRes.status]);
+
+    const demoBeaconRes = await fetch(`${base}/api/beacon`, { method: "POST" });
+    const demoAudRes = await fetch(`${base}/api/dashboard/analytics?hours=24`);
+    const demoAud = await demoAudRes.json();
+    const demoVitalsRes = await fetch(`${base}/api/dashboard/vitals?hours=24&device=mobile`);
+    const demoVitals = await demoVitalsRes.json();
+    results.push([
+      "E2E Demo: /api/beacon bloqueado (403) + Audiencia y Speed Insights activos",
+      demoBeaconRes.status === 403 &&
+        demoAudRes.status === 200 &&
+        demoAud.kpis?.uniqueVisitors > 0 &&
+        demoVitalsRes.status === 200 &&
+        demoVitals.realExperienceScore > 0,
+      `beacon=${demoBeaconRes.status}, visitors=${demoAud.kpis?.uniqueVisitors}, RES_mobile=${demoVitals.realExperienceScore}`,
+    ]);
 
     const ssrfRes = await fetch(`${base}/api/dashboard/demo/probe`, {
       method: "POST",

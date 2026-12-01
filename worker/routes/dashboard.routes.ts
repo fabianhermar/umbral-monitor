@@ -31,6 +31,7 @@ import { syncVercelDeployments } from "../collectors/vercel.collector";
 import { SECURITY_LIMITS, VALID_STATUSES } from "../constants/security";
 import { requireDashboardAuth } from "../middlewares/auth";
 import { checkManualScanCooldown, checkRateLimit } from "../middlewares/rate-limit";
+import { getAudienceAnalytics } from "../repositories/analytics.repo";
 import {
   bulkUpdateIncidentStatus,
   listIncidentsFiltered,
@@ -39,6 +40,7 @@ import {
 import { insertIncidentNote, listIncidentNotes } from "../repositories/notes.repo";
 import { getSecurityBreakdown24h } from "../repositories/security-events.repo";
 import { listUptimeSeries, setSiteMutedUntil } from "../repositories/uptime.repo";
+import { getSpeedInsights } from "../repositories/vitals.repo";
 import { getAllowedSite } from "../security/allowlist";
 import { sendTestAlertNotification } from "../services/alerts.service";
 import { buildDashboardOverview } from "../services/dashboard.service";
@@ -253,6 +255,48 @@ dashboardRoutes.get("/uptime", async (c) => {
 
   const checks = await listUptimeSeries(c.env.DB, since, validSiteId, 600);
   return c.json({ checks });
+});
+
+dashboardRoutes.get("/analytics", async (c) => {
+  const siteIdParam = c.req.query("siteId")?.trim();
+  const hours = Math.min(720, Math.max(1, Number(c.req.query("hours") ?? "24") || 24));
+
+  let validSiteId: string | undefined;
+  if (siteIdParam && siteIdParam !== "all") {
+    if (!getAllowedSite(c.env, siteIdParam)) {
+      return c.json({ error: "Sitio no permitido en lista blanca." }, 400);
+    }
+    validSiteId = siteIdParam;
+  }
+
+  const analytics = await getAudienceAnalytics(c.env.DB, {
+    siteId: validSiteId,
+    hours,
+  });
+  return c.json(analytics);
+});
+
+dashboardRoutes.get("/vitals", async (c) => {
+  const siteIdParam = c.req.query("siteId")?.trim();
+  const hours = Math.min(720, Math.max(1, Number(c.req.query("hours") ?? "24") || 24));
+  const rawDevice = c.req.query("device")?.trim();
+  const device: "all" | "desktop" | "mobile" =
+    rawDevice === "desktop" || rawDevice === "mobile" ? rawDevice : "all";
+
+  let validSiteId: string | undefined;
+  if (siteIdParam && siteIdParam !== "all") {
+    if (!getAllowedSite(c.env, siteIdParam)) {
+      return c.json({ error: "Sitio no permitido en lista blanca." }, 400);
+    }
+    validSiteId = siteIdParam;
+  }
+
+  const insights = await getSpeedInsights(c.env.DB, {
+    siteId: validSiteId,
+    hours,
+    device,
+  });
+  return c.json(insights);
 });
 
 dashboardRoutes.post("/checks/run", async (c) => {
