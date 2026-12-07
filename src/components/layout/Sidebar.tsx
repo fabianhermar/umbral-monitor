@@ -27,6 +27,7 @@ import {
   LayoutGrid,
   LogOut,
   Moon,
+  Radio,
   ShieldAlert,
   SlidersHorizontal,
   Sun,
@@ -52,6 +53,7 @@ interface SidebarProps {
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenSetup: () => void;
+  onOpenPublicStatus: () => void;
   onOpenGlossary: () => void;
   onLogout: () => void;
   mobileOpen: boolean;
@@ -129,6 +131,7 @@ export function Sidebar({
   theme,
   onToggleTheme,
   onOpenSetup,
+  onOpenPublicStatus,
   onOpenGlossary,
   onLogout,
   mobileOpen,
@@ -252,6 +255,12 @@ export function Sidebar({
 
         {/* Acciones de cuenta y preferencias */}
         <div className="shrink-0 space-y-0.5 border-t border-line p-3">
+          <SidebarRow
+            icon={Radio}
+            label="Estado público"
+            onClick={onOpenPublicStatus}
+            trailing={<span className="font-mono text-[10px] text-ok">/status</span>}
+          />
           <SidebarRow icon={SlidersHorizontal} label="Integraciones" onClick={onOpenSetup} />
           <SidebarRow
             icon={BookOpen}

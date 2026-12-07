@@ -27,6 +27,7 @@ import {
   LayoutGrid,
   Moon,
   Play,
+  Radio,
   RefreshCw,
   ShieldAlert,
   SlidersHorizontal,
@@ -45,6 +46,7 @@ import { Sidebar } from "./components/layout/Sidebar";
 import { Toast } from "./components/layout/Toast";
 import { TopBar } from "./components/layout/TopBar";
 import { GlossaryDrawer } from "./components/modals/GlossaryDrawer";
+import { PublicStatusAdminModal } from "./components/modals/PublicStatusAdminModal";
 import { SetupModal } from "./components/modals/SetupModal";
 import { SiteDiagnosticsDrawer } from "./components/modals/SiteDiagnosticsDrawer";
 import { DomainMonoliths } from "./components/overview/DomainMonoliths";
@@ -96,6 +98,7 @@ export function App() {
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [inspectedSite, setInspectedSite] = useState<SiteSummary | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
+  const [publicStatusOpen, setPublicStatusOpen] = useState(false);
   const [glossaryOpen, setGlossaryOpen] = useState(false);
 
   const closeOverlays = useCallback(() => {
@@ -104,6 +107,7 @@ export function App() {
     setSelectedIncidentId(null);
     setInspectedSite(null);
     setSetupOpen(false);
+    setPublicStatusOpen(false);
     setGlossaryOpen(false);
   }, []);
 
@@ -229,6 +233,14 @@ export function App() {
         run: () => toggleTheme(),
       },
       {
+        id: "act-public-status",
+        group: "Preferencias",
+        label: "Gestionar / abrir página pública de estado",
+        hint: "/status",
+        icon: Radio,
+        run: () => setPublicStatusOpen(true),
+      },
+      {
         id: "act-setup",
         group: "Preferencias",
         label: "Abrir integraciones y SDK",
@@ -303,6 +315,7 @@ export function App() {
         theme={theme}
         onToggleTheme={toggleTheme}
         onOpenSetup={() => setSetupOpen(true)}
+        onOpenPublicStatus={() => setPublicStatusOpen(true)}
         onOpenGlossary={() => setGlossaryOpen(true)}
         onLogout={data.logoutApiKey}
         mobileOpen={mobileNavOpen}
@@ -480,6 +493,14 @@ export function App() {
         open={setupOpen}
         overview={data.overview}
         onClose={() => setSetupOpen(false)}
+      />
+
+      <PublicStatusAdminModal
+        open={publicStatusOpen}
+        onClose={() => setPublicStatusOpen(false)}
+        sites={data.overview?.sites ?? []}
+        isDemo={data.overview?.isDemo}
+        onNotify={(msg) => data.setToastMessage(msg)}
       />
 
       <GlossaryDrawer

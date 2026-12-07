@@ -14,10 +14,22 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { PublicStatusPage } from "./components/status/PublicStatusPage";
 import "./styles/index.css";
+
+function isPublicStatusRoute(): boolean {
+  if (typeof window === "undefined") return false;
+  const host = window.location.hostname.toLowerCase();
+  const path = window.location.pathname.toLowerCase();
+  return (
+    host.startsWith("status.") ||
+    path === "/status" ||
+    path.startsWith("/status/")
+  );
+}
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {isPublicStatusRoute() ? <PublicStatusPage /> : <App />}
   </StrictMode>
 );
