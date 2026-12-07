@@ -57,6 +57,32 @@ export async function insertUptimeCheck(
       params.missingHeadersJson
     )
     .run();
+
+  // Mantener rollup diario pre-agregado (1 fila por sitio y día) para que el panel público
+  // lea decenas de filas en lugar de escanear 90 días de `uptime_checks`.
+  const day = params.checkedAt.slice(0, 10);
+  const okInt = params.ok ? 1 : 0;
+  const latSum = params.ok ? params.latencyMs : 0;
+  try {
+    await db
+      .prepare(
+        `INSERT INTO uptime_daily_rollups
+          (site_id, day, total_checks, ok_checks, latency_sum_ms, latency_count)
+         VALUES (?, ?, 1, ?, ?, ?)
+         ON CONFLICT(site_id, day) DO UPDATE SET
+           total_checks = total_checks + 1,
+           ok_checks = ok_checks + excluded.ok_checks,
+           latency_sum_ms = latency_sum_ms + excluded.latency_sum_ms,
+           latency_count = latency_count + excluded.latency_count`
+      )
+      .bind(params.siteId, day, okInt, latSum, okInt)
+      .run();
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.toLowerCase().includes("no such table")) {
+      throw err;
+    }
+  }
 }
 
 export async function getSiteRuntimeState(

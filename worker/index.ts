@@ -32,6 +32,7 @@ import { dashboardRoutes } from "./routes/dashboard.routes";
 import { demoRoutes } from "./routes/demo.routes";
 import { healthRoutes } from "./routes/health.routes";
 import { ingestRoutes } from "./routes/ingest.routes";
+import { isD1QuotaError } from "./repositories/status.repo";
 import { statusRoutes } from "./routes/status.routes";
 import { pruneOldRecords } from "./services/incidents.service";
 import type { Env } from "./types";
@@ -111,6 +112,16 @@ app.all("/api/*", (c) => c.json({ error: "Endpoint no encontrado." }, 404));
 
 app.onError((err, c) => {
   console.error("[UMBRAL Worker Error]:", err instanceof Error ? err.message : "Unknown error");
+  if (isD1QuotaError(err)) {
+    c.header("Retry-After", "300");
+    return c.json(
+      {
+        error: "Cuota diaria de lecturas de base de datos alcanzada temporalmente. Reintenta pronto.",
+        code: "D1_QUOTA_EXCEEDED",
+      },
+      503
+    );
+  }
   return c.json({ error: "Error interno procesando la solicitud." }, 500);
 });
 

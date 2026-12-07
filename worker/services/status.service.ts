@@ -25,16 +25,14 @@ import type { SiteComponentKind } from "../../config/sites.config";
 import {
   getDailyUptimeAggregates,
   getHourlyLatencySeries,
+  getUptime24hSiteSummaries,
   listPublicAutoDowntimeIncidents,
   listPublicIncidentsSince,
   listPublicIncidentUpdatesByIds,
   listScheduledMaintenances,
   type DailyUptimeAggregateRow,
 } from "../repositories/status.repo";
-import {
-  getAllSiteRuntimeStates,
-  listRecentUptimeChecksSince,
-} from "../repositories/uptime.repo";
+import { getAllSiteRuntimeStates } from "../repositories/uptime.repo";
 import { getConfiguredSites } from "../security/allowlist";
 import type {
   Env,
@@ -310,7 +308,7 @@ export async function buildPublicStatusSummary(
   const [
     runtimeRows,
     dailyRows,
-    recent24hRows,
+    summary24hRows,
     hourlyLatencyRows,
     autoDowntimes,
     manualIncidents,
@@ -318,7 +316,7 @@ export async function buildPublicStatusSummary(
   ] = await Promise.all([
     getAllSiteRuntimeStates(env.DB),
     getDailyUptimeAggregates(env.DB, since90d),
-    listRecentUptimeChecksSince(env.DB, since24h, 2000),
+    getUptime24hSiteSummaries(env.DB, since24h),
     getHourlyLatencySeries(env.DB, since24h),
     listPublicAutoDowntimeIncidents(env.DB, since30d, 60),
     listPublicIncidentsSince(env.DB, since30d, 50),
@@ -354,13 +352,8 @@ export async function buildPublicStatusSummary(
     byDay.set(row.day, row);
   }
 
-  // Agrupar chequeos de últimas 24h por site_id
-  const recent24hByKey = new Map<string, typeof recent24hRows>();
-  for (const row of recent24hRows) {
-    const list = recent24hByKey.get(row.site_id) ?? [];
-    list.push(row);
-    recent24hByKey.set(row.site_id, list);
-  }
+  // Resumen agregado de últimas 24h por site_id
+  const summary24hByKey = new Map(summary24hRows.map((row) => [row.site_id, row]));
 
   // Determinar componentes en mantenimiento activo
   const activeMaintenanceComponentIds = new Set<string>();
@@ -392,16 +385,13 @@ export async function buildPublicStatusSummary(
     kind: SiteComponentKind;
   }) => {
     const runtime = runtimeMap.get(params.metricKey) ?? runtimeMap.get(params.siteId);
-    const checks24h = recent24hByKey.get(params.metricKey) ?? recent24hByKey.get(params.siteId) ?? [];
-    const ok24h = checks24h.filter((c) => c.ok === 1).length;
+    const agg24h = summary24hByKey.get(params.metricKey) ?? summary24hByKey.get(params.siteId);
+    const total24h = agg24h?.total_checks ?? 0;
+    const ok24h = agg24h?.ok_checks ?? 0;
     const uptime24h =
-      checks24h.length > 0 ? Number(((ok24h / checks24h.length) * 100).toFixed(2)) : null;
+      total24h > 0 ? Number(((ok24h / total24h) * 100).toFixed(2)) : null;
 
-    const validLatencies = checks24h.filter((c) => c.ok === 1).map((c) => c.latency_ms);
-    const avgLatencyMs =
-      validLatencies.length > 0
-        ? Math.round(validLatencies.reduce((a, b) => a + b, 0) / validLatencies.length)
-        : null;
+    const avgLatencyMs = agg24h?.avg_latency_ms ?? null;
 
     const aggMap = dailyByKey.get(params.metricKey) ?? dailyByKey.get(params.siteId) ?? new Map();
     const { bars, uptime90d, uptime30d } = buildDailyHistoryFromAggregates(dayList, aggMap);
@@ -430,8 +420,8 @@ export async function buildPublicStatusSummary(
       uptime30d,
       uptime90d,
       avgLatencyMs,
-      lastLatencyMs: checks24h[0]?.latency_ms ?? null,
-      lastCheckedAt: runtime?.last_checked_at ?? checks24h[0]?.checked_at ?? null,
+      lastLatencyMs: avgLatencyMs,
+      lastCheckedAt: runtime?.last_checked_at ?? agg24h?.last_checked_at ?? null,
       dailyHistory: bars,
     });
   };

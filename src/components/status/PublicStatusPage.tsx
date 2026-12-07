@@ -68,7 +68,7 @@ import { StatusLatencyChart } from "./StatusLatencyChart";
 import { StatusSubscribeModal } from "./StatusSubscribeModal";
 import { UptimeHistoryBar } from "./UptimeHistoryBar";
 
-const REFRESH_INTERVAL_SEC = 60;
+const REFRESH_INTERVAL_SEC = 120;
 
 const STATUS_STYLE: Record<
   PublicComponentStatus,
@@ -289,6 +289,8 @@ export function PublicStatusPage() {
   useEffect(() => {
     void loadSummary(false);
     const tick = window.setInterval(() => {
+      // Pausar el auto-refresco cuando la pestaña está en segundo plano para ahorrar cuota D1
+      if (typeof document !== "undefined" && document.hidden) return;
       setSecondsLeft((prev) => {
         if (prev <= 1) {
           void loadSummary(false);
@@ -297,7 +299,24 @@ export function PublicStatusPage() {
         return prev - 1;
       });
     }, 1000);
-    return () => window.clearInterval(tick);
+
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        setSecondsLeft((prev) => {
+          if (prev <= 5) {
+            void loadSummary(false);
+            return REFRESH_INTERVAL_SEC;
+          }
+          return prev;
+        });
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      window.clearInterval(tick);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
   }, [loadSummary]);
 
   const pageHeader = useMemo(() => {

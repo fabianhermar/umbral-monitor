@@ -30,7 +30,8 @@ export async function fetchPublicStatusSummary(): Promise<PublicStatusSummary> {
     headers: { Accept: "application/json" },
   });
   if (!res.ok) {
-    throw new Error(`No se pudo cargar el estado público (${res.status})`);
+    const body = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(body?.error ?? `No se pudo cargar el estado público (${res.status})`);
   }
   return (await res.json()) as PublicStatusSummary;
 }

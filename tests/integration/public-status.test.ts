@@ -188,4 +188,71 @@ describe("Página Pública de Estado (`status.dominio.com` / `/api/status/*`)", 
     );
     expect(authed.status).toBe(201);
   });
+
+  it("cachea /api/status/summary para evitar lecturas repetidas en D1 y responde 503 en cuota excedida", async () => {
+    let prepareCalls = 0;
+    const countingStmt = {
+      bind() {
+        return countingStmt;
+      },
+      async first() {
+        return null;
+      },
+      async all() {
+        return { results: [], success: true, meta: {} };
+      },
+      async run() {
+        return { success: true, meta: { changes: 1 } };
+      },
+    };
+    const countingDb = {
+      prepare: () => {
+        prepareCalls += 1;
+        return countingStmt;
+      },
+      batch: async () => [],
+      exec: async () => ({ count: 0, duration: 0 }),
+      withSession: () => ({}) as D1DatabaseSession,
+      dump: async () => new ArrayBuffer(0),
+    } as unknown as D1Database;
+
+    const env = makeProdEnv({ DB: countingDb });
+    const req1 = new Request("https://cache-test.ejemplo.com/api/status/summary");
+    const res1 = await worker.fetch(req1, env, mockExecutionCtx);
+    expect(res1.status).toBe(200);
+    expect(res1.headers.get("x-status-cache")).toBe("MISS");
+    const callsAfterFirst = prepareCalls;
+    expect(callsAfterFirst).toBeGreaterThan(0);
+
+    // Segunda petición inmediata debe servirse desde caché sin tocar D1
+    const res2 = await worker.fetch(
+      new Request("https://cache-test.ejemplo.com/api/status/summary"),
+      env,
+      mockExecutionCtx
+    );
+    expect(res2.status).toBe(200);
+    expect(res2.headers.get("x-status-cache")).toBe("HIT-MEM");
+    expect(prepareCalls).toBe(callsAfterFirst);
+
+    // Si D1 excede cuota diaria (sin caché previo), responde 503 amigable en vez de 500
+    const quotaDb = {
+      prepare: () => ({
+        bind() {
+          return this;
+        },
+        async all() {
+          throw new Error(
+            "Your account has exceeded D1's free tier daily row read limit. [code: 7500]"
+          );
+        },
+      }),
+    } as unknown as D1Database;
+    const quotaRes = await worker.fetch(
+      new Request("https://quota-test.ejemplo.com/api/status/summary"),
+      makeProdEnv({ DB: quotaDb }),
+      mockExecutionCtx
+    );
+    expect(quotaRes.status).toBe(503);
+    expect(quotaRes.headers.get("retry-after")).toBe("300");
+  });
 });

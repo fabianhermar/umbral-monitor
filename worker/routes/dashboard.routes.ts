@@ -51,6 +51,7 @@ import { getAllowedSite } from "../security/allowlist";
 import { sendTestAlertNotification } from "../services/alerts.service";
 import { buildDashboardOverview } from "../services/dashboard.service";
 import { runSiteDeepDiagnostics } from "../services/diagnostics.service";
+import { invalidatePublicStatusCache } from "./status.routes";
 import type {
   AuthContext,
   Env,
@@ -398,6 +399,7 @@ dashboardRoutes.post("/status/incidents", async (c) => {
     now,
   });
 
+  invalidatePublicStatusCache();
   return c.json({ ok: true, incident }, 201);
 });
 
@@ -433,6 +435,7 @@ dashboardRoutes.post("/status/incidents/:id/updates", async (c) => {
     return c.json({ error: "Incidencia pública no encontrada." }, 404);
   }
 
+  invalidatePublicStatusCache();
   return c.json({ ok: true, id, status: body.status }, 201);
 });
 
@@ -485,6 +488,7 @@ dashboardRoutes.post("/status/maintenances", async (c) => {
     now: new Date().toISOString(),
   });
 
+  invalidatePublicStatusCache();
   return c.json({ ok: true, maintenance }, 201);
 });
 
@@ -512,5 +516,6 @@ dashboardRoutes.patch("/status/maintenances/:id", async (c) => {
     return c.json({ error: "Mantenimiento no encontrado." }, 404);
   }
 
+  invalidatePublicStatusCache();
   return c.json({ ok: true, id, status: body.status });
 });

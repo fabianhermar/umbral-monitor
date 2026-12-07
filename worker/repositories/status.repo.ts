@@ -39,6 +39,14 @@ export interface DailyUptimeAggregateRow {
   avg_latency_ms: number | null;
 }
 
+export interface Site24hUptimeSummaryRow {
+  site_id: string;
+  total_checks: number;
+  ok_checks: number;
+  avg_latency_ms: number | null;
+  last_checked_at: string | null;
+}
+
 export interface HourlyLatencyRow {
   bucket: string;
   total_checks: number;
@@ -63,10 +71,55 @@ function isMissingTableError(err: unknown): boolean {
   return msg.toLowerCase().includes("no such table");
 }
 
+export function isD1QuotaError(err: unknown): boolean {
+  const msg = (err instanceof Error ? err.message : String(err)).toLowerCase();
+  return (
+    msg.includes("daily row read limit") ||
+    msg.includes("exceeded d1") ||
+    msg.includes("code: 7500") ||
+    msg.includes("d1_error") && msg.includes("limit")
+  );
+}
+
+/**
+ * Lee los agregados diarios desde `uptime_daily_rollups` (≤90 filas por sitio).
+ * Si la tabla aún no existe o está vacía (antes de aplicar la migración 0007),
+ * recurre a un respaldo acotado a los últimos 7 días de `uptime_checks` para
+ * proteger la cuota gratuita de lecturas D1.
+ */
 export async function getDailyUptimeAggregates(
   db: D1Database,
   sinceIso: string
 ): Promise<DailyUptimeAggregateRow[]> {
+  const sinceDay = sinceIso.slice(0, 10);
+  try {
+    const rollupRes = await db
+      .prepare(
+        `SELECT
+           site_id,
+           day,
+           total_checks,
+           ok_checks,
+           CASE
+             WHEN latency_count > 0 THEN CAST(ROUND(CAST(latency_sum_ms AS REAL) / latency_count) AS INTEGER)
+             ELSE NULL
+           END AS avg_latency_ms
+         FROM uptime_daily_rollups
+         WHERE day >= ?
+         ORDER BY day ASC`
+      )
+      .bind(sinceDay)
+      .all<DailyUptimeAggregateRow>();
+    if (rollupRes.results.length > 0) {
+      return rollupRes.results;
+    }
+  } catch (err) {
+    if (!isMissingTableError(err)) throw err;
+  }
+
+  // Respaldo seguro acotado a 7 días si aún no existe `uptime_daily_rollups`
+  const fallbackSince = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const safeSince = sinceIso > fallbackSince ? sinceIso : fallbackSince;
   const res = await db
     .prepare(
       `SELECT
@@ -80,8 +133,32 @@ export async function getDailyUptimeAggregates(
        GROUP BY site_id, substr(checked_at, 1, 10)
        ORDER BY day ASC`
     )
-    .bind(sinceIso)
+    .bind(safeSince)
     .all<DailyUptimeAggregateRow>();
+  return res.results;
+}
+
+/**
+ * Resumen agregado de últimas 24h por sitio/componente (evita transferir miles de filas crudas).
+ */
+export async function getUptime24hSiteSummaries(
+  db: D1Database,
+  sinceIso: string
+): Promise<Site24hUptimeSummaryRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT
+         site_id,
+         COUNT(*) AS total_checks,
+         SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS ok_checks,
+         CAST(ROUND(AVG(CASE WHEN ok = 1 THEN latency_ms END)) AS INTEGER) AS avg_latency_ms,
+         MAX(checked_at) AS last_checked_at
+       FROM uptime_checks
+       WHERE checked_at >= ?
+       GROUP BY site_id`
+    )
+    .bind(sinceIso)
+    .all<Site24hUptimeSummaryRow>();
   return res.results;
 }
 

@@ -17,11 +17,19 @@
  * ============================================================================
  * Completamente públicas (sin autenticación) y seguras para exponer en
  * `status.dominio.com` o `/status`.
- * Protegidas con rate-limit generoso por IP y caché corto en borde (30s).
+ *
+ * Protección estricta de cuota D1 (Plan Free):
+ *  - Caché en memoria por isolate (TTL 60–120s) + deduplicación de peticiones
+ *    concurrentes (`inFlight`) para que 100 visitantes simultáneos ejecuten
+ *    solo 1 tanda de lecturas SQL.
+ *  - Caché en borde de Cloudflare (`caches.default`) compartido por PoP.
+ *  - Respaldo `stale-if-error` (hasta 30 min): si D1 supera su cuota o falla
+ *    transitoriamente, se sirve el último snapshot válido en lugar de HTTP 500.
  */
 
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { checkRateLimit } from "../middlewares/rate-limit";
+import { isD1QuotaError } from "../repositories/status.repo";
 import {
   buildPublicLatencySeries,
   buildPublicStatusSummary,
@@ -31,6 +39,178 @@ import {
 import type { Env } from "../types";
 
 export const statusRoutes = new Hono<{ Bindings: Env }>();
+
+interface CachedPayload {
+  body: string;
+  contentType: string;
+  extraHeaders?: Record<string, string>;
+  expiresAt: number;
+  staleUntil: number;
+}
+
+const SUMMARY_TTL_SEC = 60;
+const LATENCY_TTL_SEC = 120;
+const BADGE_TTL_SEC = 120;
+const RSS_TTL_SEC = 120;
+const STALE_FALLBACK_MS = 30 * 60_000;
+
+const memoryCache = new Map<string, CachedPayload>();
+const inFlightBuilders = new Map<string, Promise<CachedPayload>>();
+
+/**
+ * Invalida la caché en memoria del isolate actual cuando el administrador
+ * publica o actualiza una incidencia o mantenimiento desde el panel privado.
+ */
+export function invalidatePublicStatusCache(): void {
+  memoryCache.clear();
+}
+
+function getEdgeCache(): Cache | null {
+  try {
+    if (typeof caches !== "undefined" && "default" in caches) {
+      return (caches as unknown as { default: Cache }).default;
+    }
+  } catch {
+    // Entornos sin Cache API (ej. Vitest / Node)
+  }
+  return null;
+}
+
+function buildEdgeCacheKey(requestUrl: string, cacheKey: string): Request {
+  const origin = new URL(requestUrl).origin;
+  return new Request(`${origin}/__umbral_status_cache__/${encodeURIComponent(cacheKey)}`, {
+    method: "GET",
+  });
+}
+
+function toHttpResponse(
+  payload: CachedPayload,
+  ttlSec: number,
+  cacheStatus: "HIT-MEM" | "HIT-EDGE" | "MISS" | "STALE"
+): Response {
+  const headers = new Headers({
+    "Content-Type": payload.contentType,
+    "Cache-Control": `public, max-age=${ttlSec}, s-maxage=${ttlSec}, stale-while-revalidate=300`,
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, OPTIONS",
+    "X-Status-Cache": cacheStatus,
+    ...(payload.extraHeaders ?? {}),
+  });
+  return new Response(payload.body, { status: 200, headers });
+}
+
+async function serveCachedStatus(
+  c: Context<{ Bindings: Env }>,
+  cacheKey: string,
+  ttlSec: number,
+  build: () => Promise<{ body: string; contentType: string; extraHeaders?: Record<string, string> }>
+): Promise<Response> {
+  // En DEMO_MODE todo corre en memoria sin D1; no necesita caché persistente.
+  if (c.env.DEMO_MODE === "true") {
+    const built = await build();
+    return toHttpResponse(
+      {
+        ...built,
+        expiresAt: Date.now() + ttlSec * 1000,
+        staleUntil: Date.now() + STALE_FALLBACK_MS,
+      },
+      ttlSec,
+      "MISS"
+    );
+  }
+
+  const now = Date.now();
+  const memHit = memoryCache.get(cacheKey);
+  if (memHit && memHit.expiresAt > now) {
+    return toHttpResponse(memHit, ttlSec, "HIT-MEM");
+  }
+
+  // Intentar Edge Cache compartido del PoP antes de consultar D1
+  const edgeCache = getEdgeCache();
+  const edgeKey = edgeCache ? buildEdgeCacheKey(c.req.url, cacheKey) : null;
+  if (edgeCache && edgeKey) {
+    try {
+      const edgeMatch = await edgeCache.match(edgeKey);
+      if (edgeMatch) {
+        const body = await edgeMatch.text();
+        const contentType =
+          edgeMatch.headers.get("content-type") ?? "application/json; charset=utf-8";
+        const corp = edgeMatch.headers.get("cross-origin-resource-policy");
+        const entry: CachedPayload = {
+          body,
+          contentType,
+          extraHeaders: corp ? { "Cross-Origin-Resource-Policy": corp } : undefined,
+          expiresAt: now + ttlSec * 1000,
+          staleUntil: now + STALE_FALLBACK_MS,
+        };
+        memoryCache.set(cacheKey, entry);
+        return toHttpResponse(entry, ttlSec, "HIT-EDGE");
+      }
+    } catch {
+      // Ignorar fallos del Edge Cache y continuar con origen
+    }
+  }
+
+  // Deduplicar peticiones concurrentes sobre la misma clave
+  let pending = inFlightBuilders.get(cacheKey);
+  if (!pending) {
+    pending = (async () => {
+      const built = await build();
+      const ts = Date.now();
+      const entry: CachedPayload = {
+        ...built,
+        expiresAt: ts + ttlSec * 1000,
+        staleUntil: ts + STALE_FALLBACK_MS,
+      };
+      memoryCache.set(cacheKey, entry);
+      if (memoryCache.size > 64) {
+        const oldestKey = memoryCache.keys().next().value;
+        if (oldestKey) memoryCache.delete(oldestKey);
+      }
+      return entry;
+    })();
+    inFlightBuilders.set(cacheKey, pending);
+  }
+
+  try {
+    const entry = await pending;
+    const response = toHttpResponse(entry, ttlSec, "MISS");
+
+    if (edgeCache && edgeKey) {
+      const putPromise = edgeCache.put(edgeKey, response.clone()).catch(() => undefined);
+      try {
+        c.executionCtx.waitUntil(putPromise);
+      } catch {
+        // Sin executionCtx en algunos entornos de prueba
+      }
+    }
+
+    return response;
+  } catch (err) {
+    // Respaldo stale-if-error: si tenemos snapshot reciente en memoria, devolverlo
+    if (memHit && memHit.staleUntil > Date.now()) {
+      return toHttpResponse(memHit, 30, "STALE");
+    }
+
+    if (isD1QuotaError(err)) {
+      c.header("Retry-After", "300");
+      return c.json(
+        {
+          error:
+            "El servicio de métricas alcanzó temporalmente la cuota diaria de base de datos. Reintenta en unos minutos.",
+          code: "D1_QUOTA_EXCEEDED",
+        },
+        503
+      );
+    }
+
+    throw err;
+  } finally {
+    if (inFlightBuilders.get(cacheKey) === pending) {
+      inFlightBuilders.delete(cacheKey);
+    }
+  }
+}
 
 statusRoutes.use("*", async (c, next) => {
   const clientIp = c.req.header("cf-connecting-ip") ?? "public-local";
@@ -49,39 +229,68 @@ statusRoutes.use("*", async (c, next) => {
 });
 
 statusRoutes.get("/summary", async (c) => {
-  const summary = await buildPublicStatusSummary(c.env, c.req.url);
-  c.header("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
-  return c.json(summary);
+  const host = new URL(c.req.url).hostname;
+  return serveCachedStatus(c, `summary:${host}`, SUMMARY_TTL_SEC, async () => {
+    const summary = await buildPublicStatusSummary(c.env, c.req.url);
+    return {
+      body: JSON.stringify(summary),
+      contentType: "application/json; charset=utf-8",
+    };
+  });
 });
 
 statusRoutes.get("/latency", async (c) => {
-  const componentId = c.req.query("componentId")?.trim();
-  const hours = Number(c.req.query("hours") ?? "24") || 24;
-  const series = await buildPublicLatencySeries(c.env, componentId, hours);
-  c.header("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
-  return c.json({ componentId: componentId || "all", hours, series });
+  const componentId = c.req.query("componentId")?.trim() || "all";
+  const hours = Math.min(168, Math.max(1, Number(c.req.query("hours") ?? "24") || 24));
+  return serveCachedStatus(
+    c,
+    `latency:${componentId}:${hours}`,
+    LATENCY_TTL_SEC,
+    async () => {
+      const series = await buildPublicLatencySeries(
+        c.env,
+        componentId === "all" ? undefined : componentId,
+        hours
+      );
+      return {
+        body: JSON.stringify({ componentId, hours, series }),
+        contentType: "application/json; charset=utf-8",
+      };
+    }
+  );
 });
 
 statusRoutes.get("/badge.svg", async (c) => {
-  const summary = await buildPublicStatusSummary(c.env, c.req.url);
   const rawLang = c.req.query("lang")?.toLowerCase();
   const rawTheme = c.req.query("theme")?.toLowerCase();
   const lang = rawLang === "en" ? "en" : "es";
   const theme = rawTheme === "light" ? "light" : "dark";
-  const svg = renderStatusBadgeSvg(summary.overallStatus, { lang, theme });
-  return c.body(svg, 200, {
-    "Content-Type": "image/svg+xml; charset=utf-8",
-    "Cache-Control": "public, max-age=60",
-    "Cross-Origin-Resource-Policy": "cross-origin",
-  });
+  const host = new URL(c.req.url).hostname;
+
+  return serveCachedStatus(
+    c,
+    `badge:${host}:${lang}:${theme}`,
+    BADGE_TTL_SEC,
+    async () => {
+      const summary = await buildPublicStatusSummary(c.env, c.req.url);
+      const svg = renderStatusBadgeSvg(summary.overallStatus, { lang, theme });
+      return {
+        body: svg,
+        contentType: "image/svg+xml; charset=utf-8",
+        extraHeaders: { "Cross-Origin-Resource-Policy": "cross-origin" },
+      };
+    }
+  );
 });
 
 statusRoutes.get("/rss.xml", async (c) => {
-  const summary = await buildPublicStatusSummary(c.env, c.req.url);
   const origin = new URL(c.req.url).origin;
-  const xml = renderStatusRssXml(summary, origin);
-  return c.body(xml, 200, {
-    "Content-Type": "application/rss+xml; charset=utf-8",
-    "Cache-Control": "public, max-age=60",
+  return serveCachedStatus(c, `rss:${origin}`, RSS_TTL_SEC, async () => {
+    const summary = await buildPublicStatusSummary(c.env, c.req.url);
+    const xml = renderStatusRssXml(summary, origin);
+    return {
+      body: xml,
+      contentType: "application/rss+xml; charset=utf-8",
+    };
   });
 });
