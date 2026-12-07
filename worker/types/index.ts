@@ -81,6 +81,12 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_CHAT_ID?: string;
   DISCORD_WEBHOOK_URL?: string;
+
+  // Configuración opcional de la Página de Estado Pública (`status.dominio.com`)
+  STATUS_PAGE_TITLE?: string;
+  STATUS_PAGE_SUBTITLE?: string;
+  STATUS_PAGE_BRAND_URL?: string;
+  STATUS_PAGE_HOSTS?: string;
 }
 
 export interface IncidentRow {
@@ -148,4 +154,46 @@ export interface IncidentNoteRow {
   author: string;
   content: string;
   created_at: string;
+}
+
+export type PublicComponentStatus =
+  | "operational"
+  | "degraded_performance"
+  | "partial_outage"
+  | "major_outage"
+  | "under_maintenance";
+
+export type PublicIncidentImpact = "none" | "minor" | "major" | "critical";
+export type PublicIncidentStatus = "investigating" | "identified" | "monitoring" | "resolved";
+export type MaintenanceStatus = "scheduled" | "in_progress" | "completed";
+
+export interface PublicIncidentRow {
+  id: string;
+  title: string;
+  impact: PublicIncidentImpact;
+  status: PublicIncidentStatus;
+  affected_components_json: string;
+  started_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+}
+
+export interface PublicIncidentUpdateRow {
+  id: string;
+  incident_id: string;
+  status: PublicIncidentStatus;
+  message: string;
+  created_at: string;
+}
+
+export interface ScheduledMaintenanceRow {
+  id: string;
+  title: string;
+  description: string;
+  status: MaintenanceStatus;
+  affected_components_json: string;
+  scheduled_for: string;
+  scheduled_until: string;
+  created_at: string;
+  updated_at: string;
 }

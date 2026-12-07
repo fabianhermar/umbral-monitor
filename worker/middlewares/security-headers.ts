@@ -27,8 +27,12 @@ export async function securityHeadersMiddleware(c: Context, next: Next) {
   c.header("X-Content-Type-Options", "nosniff");
   c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
 
-  // El script /beacon.js se incrusta en tus sitios externos permitidos
-  if (c.req.path === "/beacon.js") {
+  // El script /beacon.js y la insignia pública /badge.svg se incrustan en sitios externos
+  if (
+    c.req.path === "/beacon.js" ||
+    c.req.path === "/badge.svg" ||
+    c.req.path === "/api/status/badge.svg"
+  ) {
     c.header("Cross-Origin-Resource-Policy", "cross-origin");
     return;
   }
@@ -39,7 +43,12 @@ export async function securityHeadersMiddleware(c: Context, next: Next) {
   c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
   c.header("Content-Security-Policy", DASHBOARD_CSP);
 
-  if (c.req.path.startsWith("/api/")) {
+  const isPublicStatusEndpoint =
+    c.req.path.startsWith("/api/status") ||
+    c.req.path === "/status.json" ||
+    c.req.path === "/rss.xml";
+
+  if (c.req.path.startsWith("/api/") && !isPublicStatusEndpoint) {
     c.header("Cache-Control", "no-store, max-age=0");
   }
 }

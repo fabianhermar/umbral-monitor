@@ -32,6 +32,7 @@ import { dashboardRoutes } from "./routes/dashboard.routes";
 import { demoRoutes } from "./routes/demo.routes";
 import { healthRoutes } from "./routes/health.routes";
 import { ingestRoutes } from "./routes/ingest.routes";
+import { statusRoutes } from "./routes/status.routes";
 import { pruneOldRecords } from "./services/incidents.service";
 import type { Env } from "./types";
 
@@ -40,6 +41,26 @@ const app = new Hono<{ Bindings: Env }>();
 app.use("*", securityHeadersMiddleware);
 
 app.route("/api/health", healthRoutes);
+app.route("/api/status", statusRoutes);
+
+// Alias públicos estándar para status.dominio.com (`/status.json`, `/rss.xml`, `/badge.svg`)
+app.get("/status.json", (c) => {
+  const url = new URL(c.req.url);
+  url.pathname = "/summary";
+  return statusRoutes.fetch(new Request(url.toString(), c.req.raw), c.env, c.executionCtx);
+});
+
+app.get("/rss.xml", (c) => {
+  const url = new URL(c.req.url);
+  url.pathname = "/rss.xml";
+  return statusRoutes.fetch(new Request(url.toString(), c.req.raw), c.env, c.executionCtx);
+});
+
+app.get("/badge.svg", (c) => {
+  const url = new URL(c.req.url);
+  url.pathname = "/badge.svg";
+  return statusRoutes.fetch(new Request(url.toString(), c.req.raw), c.env, c.executionCtx);
+});
 
 app.get("/beacon.js", (c) => {
   return c.body(BEACON_CLIENT_SCRIPT, 200, {

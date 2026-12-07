@@ -21,8 +21,46 @@
  *  2. `config/sites.config.ts` (respaldo estático cuando no existe el secreto).
  */
 
-import { MY_SITES, type SiteConfig } from "../../config/sites.config";
+import {
+  MY_SITES,
+  type SiteComponentConfig,
+  type SiteComponentKind,
+  type SiteConfig,
+} from "../../config/sites.config";
 import type { Env } from "../types";
+
+const VALID_KINDS = new Set<SiteComponentKind>(["web", "api", "tool", "infra", "service"]);
+
+function parseComponents(raw: unknown): SiteComponentConfig[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const list: SiteComponentConfig[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const obj = item as Record<string, unknown>;
+    if (typeof obj.id !== "string" || typeof obj.name !== "string") continue;
+    const checkUrl =
+      typeof obj.checkUrl === "string" && obj.checkUrl.trim().startsWith("https://")
+        ? obj.checkUrl.trim()
+        : undefined;
+    const kind =
+      typeof obj.kind === "string" && VALID_KINDS.has(obj.kind as SiteComponentKind)
+        ? (obj.kind as SiteComponentKind)
+        : undefined;
+    list.push({
+      id: obj.id.trim(),
+      name: obj.name.trim(),
+      description: typeof obj.description === "string" ? obj.description.trim() : undefined,
+      group: typeof obj.group === "string" ? obj.group.trim() : undefined,
+      kind,
+      checkUrl,
+      expectedStatus: Array.isArray(obj.expectedStatus)
+        ? obj.expectedStatus.filter((n): n is number => typeof n === "number")
+        : undefined,
+      latencyWarnMs: typeof obj.latencyWarnMs === "number" ? obj.latencyWarnMs : undefined,
+    });
+  }
+  return list.length > 0 ? list : undefined;
+}
 
 let cachedRawJson: string | undefined;
 let cachedParsedSites: readonly SiteConfig[] | null = null;
@@ -73,6 +111,14 @@ function parseSitesFromSecret(rawJson: string): readonly SiteConfig[] | null {
         checkSecurityHeaders: obj.checkSecurityHeaders !== false,
         attackAlertThreshold5m:
           typeof obj.attackAlertThreshold5m === "number" ? obj.attackAlertThreshold5m : 15,
+        public: obj.public !== false,
+        group: typeof obj.group === "string" ? obj.group.trim() : undefined,
+        description: typeof obj.description === "string" ? obj.description.trim() : undefined,
+        kind:
+          typeof obj.kind === "string" && VALID_KINDS.has(obj.kind as SiteComponentKind)
+            ? (obj.kind as SiteComponentKind)
+            : undefined,
+        components: parseComponents(obj.components),
       });
     }
 

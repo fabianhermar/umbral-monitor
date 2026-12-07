@@ -23,7 +23,7 @@
  *  4. Aplica histéresis de 2 fallos consecutivos antes de declarar caída crítica.
  */
 
-import type { SiteConfig } from "../../config/sites.config";
+import type { SiteComponentConfig, SiteConfig } from "../../config/sites.config";
 import { CF_ORIGIN_ERROR_CODES, SECURITY_LIMITS } from "../constants/security";
 import {
   getSiteRuntimeState,
@@ -242,9 +242,102 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
   };
 }
 
+async function checkComponentEndpoint(
+  env: Env,
+  site: SiteConfig,
+  component: SiteComponentConfig
+) {
+  if (!component.checkUrl || !component.checkUrl.startsWith("https://")) {
+    return null;
+  }
+
+  const componentKey = `comp:${site.id}:${component.id}`;
+  const checkedAt = new Date().toISOString();
+  const started = Date.now();
+  let ok = false;
+  let statusCode: number | null = null;
+  let errorMessage: string | null = null;
+  let cfRay: string | null = null;
+
+  try {
+    const response = await fetch(component.checkUrl, {
+      method: "GET",
+      redirect: "follow",
+      headers: {
+        "User-Agent": "UMBRAL-Status-Monitor/2.0",
+        Accept: "application/json, text/html, */*;q=0.8",
+      },
+      signal: AbortSignal.timeout(SECURITY_LIMITS.UPTIME_TIMEOUT_MS),
+    });
+
+    statusCode = response.status;
+    cfRay = response.headers.get("cf-ray");
+    const expected = component.expectedStatus ?? site.expectedStatus ?? [200, 204, 301, 302, 307, 308];
+    const downgradedToHttp = Boolean(response.url && response.url.startsWith("http://"));
+    ok = expected.includes(response.status) && !downgradedToHttp;
+    if (!ok) {
+      errorMessage = downgradedToHttp
+        ? "Redirección insegura hacia HTTP"
+        : `Estado HTTP inesperado: ${response.status}`;
+    }
+    await response.body?.cancel();
+  } catch (err) {
+    ok = false;
+    errorMessage = err instanceof Error ? err.message : "Error de red / timeout";
+  }
+
+  const latencyMs = Date.now() - started;
+  const latencyWarnMs = component.latencyWarnMs ?? site.latencyWarnMs;
+
+  await insertUptimeCheck(env.DB, {
+    siteId: componentKey,
+    checkedAt,
+    ok,
+    statusCode,
+    latencyMs,
+    errorMessage,
+    cfRay,
+    securityScore: 100,
+    missingHeadersJson: "[]",
+  });
+
+  const state = await getSiteRuntimeState(env.DB, componentKey);
+  const nextFailures = ok ? 0 : (state?.consecutive_failures ?? 0) + 1;
+  let nextStatus: SiteOperationalStatus = "up";
+  if (!ok) {
+    nextStatus = nextFailures >= 2 ? "down" : "degraded";
+  } else if (latencyMs > latencyWarnMs) {
+    nextStatus = "degraded";
+  }
+
+  await upsertSiteUptimeState(env.DB, componentKey, nextFailures, nextStatus, checkedAt);
+
+  return {
+    siteId: componentKey,
+    ok,
+    statusCode,
+    latencyMs,
+    status: nextStatus,
+  };
+}
+
 export async function runUptimeChecks(env: Env) {
   const sites = getConfiguredSites(env);
   const settled = await Promise.allSettled(sites.map((site) => checkSingleSite(env, site)));
+
+  // También verificar endpoints dedicados de sub-componentes (API, herramientas, etc.)
+  const componentTasks: Array<Promise<unknown>> = [];
+  for (const site of sites) {
+    for (const comp of site.components ?? []) {
+      if (comp.checkUrl) {
+        componentTasks.push(checkComponentEndpoint(env, site, comp));
+      }
+    }
+  }
+  if (componentTasks.length > 0) {
+    await Promise.allSettled(componentTasks);
+  }
+
   return settled.map((r, idx) =>
     r.status === "fulfilled"
       ? r.value

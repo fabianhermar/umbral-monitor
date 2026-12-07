@@ -25,6 +25,19 @@
  *  2. Directo en código (si tu repositorio es privado): edita `MY_SITES` aquí.
  */
 
+export type SiteComponentKind = "web" | "api" | "tool" | "infra" | "service";
+
+export interface SiteComponentConfig {
+  readonly id: string;
+  readonly name: string;
+  readonly description?: string;
+  readonly group?: string;
+  readonly kind?: SiteComponentKind;
+  readonly checkUrl?: string;
+  readonly expectedStatus?: readonly number[];
+  readonly latencyWarnMs?: number;
+}
+
 export interface SiteConfig {
   readonly id: string;
   readonly name: string;
@@ -38,6 +51,16 @@ export interface SiteConfig {
   readonly vercelTeamId?: string;
   readonly checkSecurityHeaders?: boolean;
   readonly attackAlertThreshold5m: number;
+  /** Mostrar en el panel público de estado (`status.dominio.com`). Por defecto `true`. */
+  readonly public?: boolean;
+  /** Grupo visual en el panel público (ej. "Sitio Web", "API y Servicios", "Herramientas"). */
+  readonly group?: string;
+  /** Descripción pública breve del servicio o herramienta. */
+  readonly description?: string;
+  /** Tipo de servicio para iconografía en el panel público. */
+  readonly kind?: SiteComponentKind;
+  /** Funcionalidades / sub-servicios monitoreados (ej. API, Auth, Herramientas). */
+  readonly components?: readonly SiteComponentConfig[];
 }
 
 export const MY_SITES: readonly SiteConfig[] = [
@@ -53,6 +76,10 @@ export const MY_SITES: readonly SiteConfig[] = [
     vercelProjectId: "",  // Vercel -> Project Settings -> General -> Project ID
     checkSecurityHeaders: true,
     attackAlertThreshold5m: 15,
+    public: true,
+    group: "Sitio Web y Frontend",
+    description: "Portal público principal y contenido estático servido desde Edge.",
+    kind: "web",
   },
   {
     id: "mi-app",
@@ -66,6 +93,10 @@ export const MY_SITES: readonly SiteConfig[] = [
     vercelProjectId: "",
     checkSecurityHeaders: true,
     attackAlertThreshold5m: 15,
+    public: true,
+    group: "Aplicación y Herramientas",
+    description: "Aplicación web interactiva, panel de usuario y herramientas en línea.",
+    kind: "tool",
   },
 ] as const;
 

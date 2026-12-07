@@ -39,13 +39,26 @@ import {
 } from "../repositories/incidents.repo";
 import { insertIncidentNote, listIncidentNotes } from "../repositories/notes.repo";
 import { getSecurityBreakdown24h } from "../repositories/security-events.repo";
+import {
+  appendPublicIncidentUpdate,
+  createPublicIncident,
+  createScheduledMaintenance,
+  updateScheduledMaintenanceStatus,
+} from "../repositories/status.repo";
 import { listUptimeSeries, setSiteMutedUntil } from "../repositories/uptime.repo";
 import { getSpeedInsights } from "../repositories/vitals.repo";
 import { getAllowedSite } from "../security/allowlist";
 import { sendTestAlertNotification } from "../services/alerts.service";
 import { buildDashboardOverview } from "../services/dashboard.service";
 import { runSiteDeepDiagnostics } from "../services/diagnostics.service";
-import type { AuthContext, Env, IncidentStatus } from "../types";
+import type {
+  AuthContext,
+  Env,
+  IncidentStatus,
+  MaintenanceStatus,
+  PublicIncidentImpact,
+  PublicIncidentStatus,
+} from "../types";
 import { cleanText, sanitizeMetadata } from "../validators/ingest.validator";
 
 export const dashboardRoutes = new Hono<{
@@ -322,4 +335,182 @@ dashboardRoutes.post("/checks/run", async (c) => {
     cloudflare,
     vercel,
   });
+});
+
+/* ============================================================================
+ * Gestión Privada de Comunicados Públicos (`status.dominio.com`)
+ * ============================================================================ */
+
+const VALID_PUBLIC_IMPACTS = new Set<PublicIncidentImpact>(["none", "minor", "major", "critical"]);
+const VALID_PUBLIC_STATUSES = new Set<PublicIncidentStatus>([
+  "investigating",
+  "identified",
+  "monitoring",
+  "resolved",
+]);
+const VALID_MAINTENANCE_STATUSES = new Set<MaintenanceStatus>([
+  "scheduled",
+  "in_progress",
+  "completed",
+]);
+
+dashboardRoutes.post("/status/incidents", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    title?: unknown;
+    message?: unknown;
+    impact?: unknown;
+    status?: unknown;
+    affectedComponents?: unknown;
+  } | null;
+
+  const title = cleanText(body?.title, 140, false);
+  const message = cleanText(body?.message, 1000, true);
+  const impact =
+    typeof body?.impact === "string" && VALID_PUBLIC_IMPACTS.has(body.impact as PublicIncidentImpact)
+      ? (body.impact as PublicIncidentImpact)
+      : "minor";
+  const status =
+    typeof body?.status === "string" &&
+    VALID_PUBLIC_STATUSES.has(body.status as PublicIncidentStatus)
+      ? (body.status as PublicIncidentStatus)
+      : "investigating";
+
+  if (!title || !message) {
+    return c.json({ error: "Proporciona un título y un mensaje inicial para la incidencia pública." }, 400);
+  }
+
+  const affectedComponents = Array.isArray(body?.affectedComponents)
+    ? body.affectedComponents
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .map((v) => v.trim())
+        .slice(0, 20)
+    : [];
+
+  const now = new Date().toISOString();
+  const incident = await createPublicIncident(c.env.DB, {
+    id: `pinc_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+    updateId: `pupd_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+    title,
+    impact,
+    status,
+    message,
+    affectedComponents,
+    now,
+  });
+
+  return c.json({ ok: true, incident }, 201);
+});
+
+dashboardRoutes.post("/status/incidents/:id/updates", async (c) => {
+  const id = c.req.param("id").trim();
+  if (!/^pinc_[a-zA-Z0-9_-]{4,40}$/.test(id)) {
+    return c.json({ error: "Identificador de incidencia pública inválido." }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as {
+    status?: unknown;
+    message?: unknown;
+  } | null;
+
+  const message = cleanText(body?.message, 1000, true);
+  if (
+    !message ||
+    typeof body?.status !== "string" ||
+    !VALID_PUBLIC_STATUSES.has(body.status as PublicIncidentStatus)
+  ) {
+    return c.json({ error: "Proporciona un estado y mensaje válidos." }, 400);
+  }
+
+  const updated = await appendPublicIncidentUpdate(c.env.DB, {
+    incidentId: id,
+    updateId: `pupd_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+    status: body.status as PublicIncidentStatus,
+    message,
+    now: new Date().toISOString(),
+  });
+
+  if (!updated) {
+    return c.json({ error: "Incidencia pública no encontrada." }, 404);
+  }
+
+  return c.json({ ok: true, id, status: body.status }, 201);
+});
+
+dashboardRoutes.post("/status/maintenances", async (c) => {
+  const body = (await c.req.json().catch(() => null)) as {
+    title?: unknown;
+    description?: unknown;
+    status?: unknown;
+    affectedComponents?: unknown;
+    scheduledFor?: unknown;
+    scheduledUntil?: unknown;
+  } | null;
+
+  const title = cleanText(body?.title, 140, false);
+  const description = cleanText(body?.description, 1000, true);
+  const scheduledFor = typeof body?.scheduledFor === "string" ? body.scheduledFor.trim() : "";
+  const scheduledUntil = typeof body?.scheduledUntil === "string" ? body.scheduledUntil.trim() : "";
+
+  if (!title || !description || !scheduledFor || !scheduledUntil) {
+    return c.json({ error: "Completa título, descripción y ventana de inicio/fin." }, 400);
+  }
+
+  const startMs = Date.parse(scheduledFor);
+  const endMs = Date.parse(scheduledUntil);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+    return c.json({ error: "La fecha de fin debe ser posterior a la de inicio." }, 400);
+  }
+
+  const status =
+    typeof body?.status === "string" &&
+    VALID_MAINTENANCE_STATUSES.has(body.status as MaintenanceStatus)
+      ? (body.status as MaintenanceStatus)
+      : "scheduled";
+
+  const affectedComponents = Array.isArray(body?.affectedComponents)
+    ? body.affectedComponents
+        .filter((v): v is string => typeof v === "string" && v.trim().length > 0)
+        .map((v) => v.trim())
+        .slice(0, 20)
+    : [];
+
+  const maintenance = await createScheduledMaintenance(c.env.DB, {
+    id: `mnt_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+    title,
+    description,
+    status,
+    affectedComponents,
+    scheduledFor: new Date(startMs).toISOString(),
+    scheduledUntil: new Date(endMs).toISOString(),
+    now: new Date().toISOString(),
+  });
+
+  return c.json({ ok: true, maintenance }, 201);
+});
+
+dashboardRoutes.patch("/status/maintenances/:id", async (c) => {
+  const id = c.req.param("id").trim();
+  if (!/^mnt_[a-zA-Z0-9_-]{4,40}$/.test(id)) {
+    return c.json({ error: "Identificador de mantenimiento inválido." }, 400);
+  }
+
+  const body = (await c.req.json().catch(() => null)) as { status?: unknown } | null;
+  if (
+    typeof body?.status !== "string" ||
+    !VALID_MAINTENANCE_STATUSES.has(body.status as MaintenanceStatus)
+  ) {
+    return c.json({ error: "Estado de mantenimiento inválido." }, 400);
+  }
+
+  const updated = await updateScheduledMaintenanceStatus(
+    c.env.DB,
+    id,
+    body.status as MaintenanceStatus,
+    new Date().toISOString()
+  );
+  if (!updated) {
+    return c.json({ error: "Mantenimiento no encontrado." }, 404);
+  }
+
+  return c.json({ ok: true, id, status: body.status });
 });
