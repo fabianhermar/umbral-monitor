@@ -23,14 +23,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AUTO_REFRESH_INTERVAL_MS } from "../constants/storage";
 import {
   bulkUpdateIncidentStatus,
-  clearSavedApiKey,
   fetchAudience,
   fetchIncidents,
   fetchOverview,
   fetchSecurity,
   fetchSpeedInsights,
   fetchUptime,
-  setSavedApiKey,
+  loginDashboardSession,
+  logoutDashboardSession,
   setSiteMaintenanceMute,
   triggerManualCheck,
   UnauthorizedError,
@@ -164,6 +164,11 @@ export function useDashboardData() {
   const changeIncidentStatus = useCallback(
     async (id: string, status: IncidentStatus) => {
       await updateIncidentStatus(id, status);
+      if (status === "resolved") {
+        setToastMessage(
+          "Incidencia marcada como resuelta. Sus notas siguen guardadas en el panel público."
+        );
+      }
       await loadAll(true);
     },
     [loadAll]
@@ -193,15 +198,21 @@ export function useDashboardData() {
   );
 
   const loginWithApiKey = useCallback(
-    (apiKey: string) => {
-      setSavedApiKey(apiKey);
-      void loadAll(false);
+    async (apiKey: string, remember = true) => {
+      setErrorMessage(null);
+      try {
+        await loginDashboardSession(apiKey, remember);
+        await loadAll(false);
+      } catch (err) {
+        setAuthRequired(true);
+        setErrorMessage(err instanceof Error ? err.message : "No se pudo iniciar sesión.");
+      }
     },
     [loadAll]
   );
 
   const logoutApiKey = useCallback(() => {
-    clearSavedApiKey();
+    void logoutDashboardSession();
     setOverview(null);
     setAuthRequired(true);
     setErrorMessage(null);

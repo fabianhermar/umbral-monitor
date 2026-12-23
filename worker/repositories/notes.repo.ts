@@ -37,6 +37,32 @@ export async function listIncidentNotes(
   return res.results;
 }
 
+export async function listIncidentNotesByIncidentIds(
+  db: D1Database,
+  incidentIds: string[]
+): Promise<IncidentNoteRow[]> {
+  if (incidentIds.length === 0) return [];
+  const safeIds = incidentIds.slice(0, 60);
+  const placeholders = safeIds.map(() => "?").join(", ");
+  try {
+    const res = await db
+      .prepare(
+        `SELECT id, incident_id, author, content, created_at
+         FROM incident_notes
+         WHERE incident_id IN (${placeholders})
+         ORDER BY created_at ASC
+         LIMIT 300`
+      )
+      .bind(...safeIds)
+      .all<IncidentNoteRow>();
+    return res.results;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (msg.toLowerCase().includes("no such table")) return [];
+    throw err;
+  }
+}
+
 export async function insertIncidentNote(
   db: D1Database,
   params: {

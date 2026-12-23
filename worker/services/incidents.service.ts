@@ -23,10 +23,16 @@ import { SEVERITY_RANK } from "../constants/security";
 import {
   findActiveIncidentByFingerprint,
   insertIncidentRow,
+  listActiveDowntimeIncidentsForSite,
+  markIncidentPendingClosure,
   markIncidentResolved,
   updateExistingIncidentRow,
 } from "../repositories/incidents.repo";
-import { isSiteCurrentlyMuted } from "../repositories/uptime.repo";
+import {
+  getSiteRuntimeState,
+  isSiteCurrentlyMuted,
+  upsertSiteUptimeState,
+} from "../repositories/uptime.repo";
 import { getAllowedSite } from "../security/allowlist";
 import type { Env, IncidentCategory, IncidentSeverity, IncidentSource } from "../types";
 import { sanitizeMetadata } from "../validators/ingest.validator";
@@ -138,6 +144,99 @@ export async function upsertIncident(
   }
 
   return { id, created: true };
+}
+
+export async function markIncidentRecoveredPendingClosure(
+  env: Env,
+  siteId: string,
+  fingerprint: string,
+  recoveryDescription?: string
+): Promise<boolean> {
+  const site = getAllowedSite(env, siteId);
+  if (!site) return false;
+
+  const existing = await findActiveIncidentByFingerprint(env.DB, siteId, fingerprint);
+  if (!existing) return false;
+
+  let existingMeta: Record<string, unknown> = {};
+  try {
+    existingMeta = sanitizeMetadata(JSON.parse(existing.metadata_json || "{}"));
+  } catch {
+    existingMeta = {};
+  }
+
+  // Idempotente: si ya fue marcada como recuperada pendiente de cierre, no repetir alertas ni sobrescribir fecha
+  if (typeof existingMeta.autoRecoveredAt === "string" && existingMeta.autoRecoveredAt.length > 0) {
+    return false;
+  }
+
+  const now = new Date().toISOString();
+  const recoveryMsg = recoveryDescription ?? "El servicio volvió a responder con normalidad.";
+  const nextDesc = existing.description.includes(recoveryMsg)
+    ? existing.description
+    : `${existing.description} — Recuperado: ${recoveryMsg}`;
+
+  const mergedMeta = {
+    ...existingMeta,
+    autoRecoveredAt: now,
+    recoveryMessage: recoveryMsg,
+    pendingResolutionNote: true,
+  };
+
+  await markIncidentPendingClosure(env.DB, {
+    id: existing.id,
+    lastSeenAt: now,
+    description: nextDesc,
+    metadataJson: JSON.stringify(mergedMeta),
+  });
+
+  const muted = await isSiteCurrentlyMuted(env.DB, siteId);
+  if (!muted) {
+    await sendIncidentAlert(env, {
+      event: "resolved",
+      siteName: site.name,
+      siteDomain: site.domain,
+      category: existing.category,
+      severity: existing.severity,
+      title: existing.title,
+      description: `${recoveryMsg} (Pendiente de nota final y cierre manual en el libro de incidencias).`,
+      occurrences: existing.occurrences,
+    });
+  }
+
+  return true;
+}
+
+/**
+ * Tras resolver manualmente una o más incidencias, reconcilia el estado operativo
+ * en `site_runtime_state` para que ningún sitio quede atascado en "Caído" si ya no
+ * tiene caídas activas sin recuperar.
+ */
+export async function reconcileSiteRuntimeAfterIncidentResolution(
+  db: D1Database,
+  siteIds: Iterable<string>
+): Promise<void> {
+  const uniqueIds = Array.from(new Set(siteIds));
+  const now = new Date().toISOString();
+
+  for (const siteId of uniqueIds) {
+    const activeDowntimes = await listActiveDowntimeIncidentsForSite(db, siteId);
+    const hasUnrecoveredDowntime = activeDowntimes.some((inc) => {
+      try {
+        const meta = JSON.parse(inc.metadata_json || "{}") as Record<string, unknown>;
+        return !(typeof meta.autoRecoveredAt === "string" && meta.autoRecoveredAt.length > 0);
+      } catch {
+        return true;
+      }
+    });
+
+    if (hasUnrecoveredDowntime) continue;
+
+    const runtime = await getSiteRuntimeState(db, siteId);
+    if (runtime && (runtime.last_status === "down" || runtime.last_status === "degraded")) {
+      await upsertSiteUptimeState(db, siteId, 0, "up", runtime.last_checked_at ?? now);
+    }
+  }
 }
 
 export async function resolveIncidentByFingerprint(

@@ -22,6 +22,8 @@
 import {
   countActiveIncidentsGrouped,
   getAverageMttrMinutes30d,
+  listRecentIncidentsForBars,
+  type IncidentBarWindowRow,
 } from "../repositories/incidents.repo";
 import { countSecurityEventsSinceBySite } from "../repositories/security-events.repo";
 import {
@@ -29,7 +31,56 @@ import {
   listRecentUptimeChecksSince,
 } from "../repositories/uptime.repo";
 import { getConfiguredSites } from "../security/allowlist";
-import type { AuthContext, Env, UptimeCheckRow } from "../types";
+import type { AuthContext, Env, IncidentSeverity, UptimeCheckRow } from "../types";
+
+const SEVERITY_ORDER: Record<IncidentSeverity, number> = {
+  low: 1,
+  medium: 2,
+  high: 3,
+  critical: 4,
+};
+
+function getRecoveredEndMs(inc: IncidentBarWindowRow): number | null {
+  if (!inc.metadata_json) return null;
+  try {
+    const parsed = JSON.parse(inc.metadata_json) as Record<string, unknown>;
+    if (typeof parsed.autoRecoveredAt === "string" && parsed.autoRecoveredAt.length > 0) {
+      const ms = Date.parse(parsed.autoRecoveredAt);
+      return Number.isFinite(ms) ? ms : null;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+function findWorstIncidentForTimestamp(
+  incidents: IncidentBarWindowRow[],
+  checkMs: number,
+  nowMs: number
+): IncidentBarWindowRow | null {
+  let worst: IncidentBarWindowRow | null = null;
+  const toleranceMs = 90_000;
+  for (const inc of incidents) {
+    const startMs = Date.parse(inc.started_at);
+    const recoveredMs = getRecoveredEndMs(inc);
+    const endMs = inc.resolved_at
+      ? Date.parse(inc.resolved_at)
+      : recoveredMs !== null
+        ? recoveredMs
+        : inc.status === "resolved"
+          ? Date.parse(inc.last_seen_at)
+          : nowMs;
+    if (!Number.isFinite(startMs)) continue;
+    const effectiveEnd = Number.isFinite(endMs) ? Math.max(startMs, endMs) : nowMs;
+    if (checkMs >= startMs - toleranceMs && checkMs <= effectiveEnd + toleranceMs) {
+      if (!worst || SEVERITY_ORDER[inc.severity] > SEVERITY_ORDER[worst.severity]) {
+        worst = inc;
+      }
+    }
+  }
+  return worst;
+}
 
 export async function buildDashboardOverview(env: Env, auth: AuthContext) {
   const sites = getConfiguredSites(env);
@@ -37,17 +88,30 @@ export async function buildDashboardOverview(env: Env, auth: AuthContext) {
   const since24h = new Date(nowMs - 24 * 3600_000).toISOString();
   const since30d = new Date(nowMs - 30 * 86_400_000).toISOString();
 
-  const [runtimeRows, uptimeRows, openIncidentGroups, securityCounts, mttrMinutes30d] =
-    await Promise.all([
-      getAllSiteRuntimeStates(env.DB),
-      listRecentUptimeChecksSince(env.DB, since24h, 1500),
-      countActiveIncidentsGrouped(env.DB),
-      countSecurityEventsSinceBySite(env.DB, since24h),
-      getAverageMttrMinutes30d(env.DB, since30d),
-    ]);
+  const [
+    runtimeRows,
+    uptimeRows,
+    openIncidentGroups,
+    recentIncidents,
+    securityCounts,
+    mttrMinutes30d,
+  ] = await Promise.all([
+    getAllSiteRuntimeStates(env.DB),
+    listRecentUptimeChecksSince(env.DB, since24h, 1500),
+    countActiveIncidentsGrouped(env.DB),
+    listRecentIncidentsForBars(env.DB, since24h, 100),
+    countSecurityEventsSinceBySite(env.DB, since24h),
+    getAverageMttrMinutes30d(env.DB, since30d),
+  ]);
 
   const runtimeMap = new Map(runtimeRows.map((r) => [r.site_id, r]));
   const secMap = new Map(securityCounts.map((r) => [r.site_id, r.count]));
+  const incidentsBySite = new Map<string, IncidentBarWindowRow[]>();
+  for (const inc of recentIncidents) {
+    const list = incidentsBySite.get(inc.site_id) ?? [];
+    list.push(inc);
+    incidentsBySite.set(inc.site_id, list);
+  }
 
   const checksBySite = new Map<string, UptimeCheckRow[]>();
   for (const row of uptimeRows) {
@@ -100,7 +164,11 @@ export async function buildDashboardOverview(env: Env, auth: AuthContext) {
     totalSecurityEvents24h += securityEvents24h;
 
     const latestCheck = checks[0] ?? null;
+    const hasOpenDowntime = siteOpenRows.some((r) => r.category === "downtime");
     let status = runtime?.last_status ?? "unknown";
+    if (status === "down" && !hasOpenDowntime && latestCheck?.ok === 1) {
+      status = latestCheck.latency_ms > site.latencyWarnMs ? "degraded" : "up";
+    }
     if (status === "up" && hasActiveAttack) {
       status = "under_attack";
     }
@@ -136,16 +204,45 @@ export async function buildDashboardOverview(env: Env, auth: AuthContext) {
       securityEvents24h,
       hasCloudflareZone: Boolean(site.cloudflareZoneId?.trim()),
       hasVercelProject: Boolean(site.vercelProjectId?.trim()),
-      lastVercelState: runtime?.last_vercel_deployment_state ?? null,
+      lastVercelState: site.vercelProjectId?.trim()
+        ? (runtime?.last_vercel_deployment_state ?? null)
+        : null,
+      provider: site.provider ?? null,
       recentBars: checks
         .slice(0, 24)
         .reverse()
-        .map((ch) => ({
-          checkedAt: ch.checked_at,
-          ok: ch.ok === 1,
-          latencyMs: ch.latency_ms,
-          statusCode: ch.status_code,
-        })),
+        .map((ch) => {
+          const checkMs = Date.parse(ch.checked_at);
+          const matchedInc = Number.isFinite(checkMs)
+            ? findWorstIncidentForTimestamp(incidentsBySite.get(site.id) ?? [], checkMs, nowMs)
+            : null;
+          let barStatus: "ok" | "degraded" | "outage" | "maintenance" = "ok";
+          if (ch.ok !== 1) {
+            barStatus = "outage";
+          } else if (
+            matchedInc &&
+            matchedInc.category === "downtime" &&
+            (matchedInc.severity === "critical" || matchedInc.severity === "high")
+          ) {
+            barStatus = "outage";
+          } else if (
+            ch.latency_ms > site.latencyWarnMs ||
+            (matchedInc !== null && matchedInc.category === "downtime")
+          ) {
+            barStatus = "degraded";
+          } else if (mutedUntil && Number.isFinite(checkMs) && checkMs <= Date.parse(mutedUntil)) {
+            barStatus = "maintenance";
+          }
+          return {
+            checkedAt: ch.checked_at,
+            ok: ch.ok === 1,
+            latencyMs: ch.latency_ms,
+            statusCode: ch.status_code,
+            status: barStatus,
+            incidentTitle: matchedInc?.title ?? null,
+            incidentSeverity: matchedInc?.severity ?? null,
+          };
+        }),
     };
   });
 

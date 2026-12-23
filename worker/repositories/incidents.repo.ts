@@ -118,6 +118,68 @@ export async function updateExistingIncidentRow(
     .run();
 }
 
+export async function getIncidentById(
+  db: D1Database,
+  id: string
+): Promise<IncidentRow | null> {
+  return db
+    .prepare(`SELECT * FROM incidents WHERE id = ? LIMIT 1`)
+    .bind(id)
+    .first<IncidentRow>();
+}
+
+export async function getIncidentsByIds(
+  db: D1Database,
+  ids: string[]
+): Promise<IncidentRow[]> {
+  if (ids.length === 0) return [];
+  const safeIds = ids.slice(0, 100);
+  const placeholders = safeIds.map(() => "?").join(", ");
+  const res = await db
+    .prepare(`SELECT * FROM incidents WHERE id IN (${placeholders})`)
+    .bind(...safeIds)
+    .all<IncidentRow>();
+  return res.results;
+}
+
+export async function listActiveDowntimeIncidentsForSite(
+  db: D1Database,
+  siteId: string
+): Promise<IncidentRow[]> {
+  const res = await db
+    .prepare(
+      `SELECT * FROM incidents
+       WHERE site_id = ?
+         AND status IN ('open', 'investigating')
+         AND (category = 'downtime' OR fingerprint LIKE 'downtime:%')`
+    )
+    .bind(siteId)
+    .all<IncidentRow>();
+  return res.results;
+}
+
+export async function markIncidentPendingClosure(
+  db: D1Database,
+  params: {
+    id: string;
+    lastSeenAt: string;
+    description: string;
+    metadataJson: string;
+  }
+): Promise<void> {
+  await db
+    .prepare(
+      `UPDATE incidents
+       SET status = 'investigating',
+           last_seen_at = ?,
+           description = ?,
+           metadata_json = ?
+       WHERE id = ?`
+    )
+    .bind(params.lastSeenAt, params.description, params.metadataJson, params.id)
+    .run();
+}
+
 export async function markIncidentResolved(
   db: D1Database,
   id: string,
@@ -249,5 +311,39 @@ export async function listIncidentsFiltered(
     .prepare(sql)
     .bind(...bindings, filters.limit)
     .all<IncidentRow>();
+  return result.results;
+}
+
+export interface IncidentBarWindowRow {
+  site_id: string;
+  category: IncidentCategory;
+  severity: IncidentSeverity;
+  status: IncidentStatus;
+  title: string;
+  started_at: string;
+  last_seen_at: string;
+  resolved_at: string | null;
+  metadata_json?: string;
+}
+
+/**
+ * Obtiene incidencias activas o recientes (últimas 24h) para colorear las barras
+ * cronológicas de cada dominio en el panel privado según la severidad del incidente.
+ */
+export async function listRecentIncidentsForBars(
+  db: D1Database,
+  sinceIso: string,
+  limit = 100
+): Promise<IncidentBarWindowRow[]> {
+  const result = await db
+    .prepare(
+      `SELECT site_id, category, severity, status, title, started_at, last_seen_at, resolved_at, metadata_json
+       FROM incidents
+       WHERE status IN ('open', 'investigating') OR last_seen_at >= ?
+       ORDER BY last_seen_at DESC
+       LIMIT ?`
+    )
+    .bind(sinceIso, limit)
+    .all<IncidentBarWindowRow>();
   return result.results;
 }

@@ -61,25 +61,35 @@ export function IncidentDrawer({
   const [notes, setNotes] = useState<IncidentNote[]>([]);
   const [noteInput, setNoteInput] = useState("");
   const [savingNote, setSavingNote] = useState(false);
+  const [noteError, setNoteError] = useState<string | null>(null);
+  const [noteSubmittedInSession, setNoteSubmittedInSession] = useState(false);
+
+  const incidentId = incident?.id ?? null;
 
   useEffect(() => {
-    if (!incident) return;
+    if (!incidentId) return;
     setNotes([]);
     setNoteInput("");
+    setNoteError(null);
+    setNoteSubmittedInSession(false);
     setShowRaw(false);
-    fetchIncidentNotes(incident.id)
+    fetchIncidentNotes(incidentId)
       .then((res) => setNotes(res.notes))
       .catch(() => setNotes([]));
-  }, [incident]);
+  }, [incidentId]);
 
   async function handleAddNote(e: FormEvent) {
     e.preventDefault();
     if (!incident || !noteInput.trim()) return;
     setSavingNote(true);
+    setNoteError(null);
     try {
       const res = await addIncidentNote(incident.id, noteInput.trim());
       setNotes((prev) => [...prev, res.note]);
       setNoteInput("");
+      setNoteSubmittedInSession(true);
+    } catch (err) {
+      setNoteError(err instanceof Error ? err.message : "No se pudo guardar la nota.");
     } finally {
       setSavingNote(false);
     }
@@ -90,12 +100,35 @@ export function IncidentDrawer({
     setUpdating(true);
     try {
       await onUpdateStatus(incident.id, next);
+      if (next === "resolved") {
+        onClose();
+      }
     } finally {
       setUpdating(false);
     }
   }
 
   const meta = incident?.metadata ?? {};
+  const autoRecoveredAt =
+    typeof meta.autoRecoveredAt === "string" && meta.autoRecoveredAt.length > 0
+      ? meta.autoRecoveredAt
+      : null;
+  const recoveryMessage =
+    typeof meta.recoveryMessage === "string" && meta.recoveryMessage.length > 0
+      ? meta.recoveryMessage
+      : null;
+  const isRecoveredPendingClosure = Boolean(
+    incident && incident.status !== "resolved" && autoRecoveredAt
+  );
+  const hasPostRecoveryNote = autoRecoveredAt
+    ? noteSubmittedInSession ||
+      notes.some((n) => Date.parse(n.created_at) >= Date.parse(autoRecoveredAt))
+    : notes.length > 0 || noteSubmittedInSession;
+  const showResolveAfterNote = Boolean(
+    incident &&
+      incident.status !== "resolved" &&
+      (isRecoveredPendingClosure ? hasPostRecoveryNote : notes.length > 0 || noteSubmittedInSession)
+  );
   const topIps = Array.isArray(meta.topIps) ? (meta.topIps as string[]) : [];
   const topPaths = Array.isArray(meta.topPaths) ? (meta.topPaths as string[]) : [];
   const missingHeaders = Array.isArray(meta.missingHeaders)
@@ -123,9 +156,15 @@ export function IncidentDrawer({
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             <Badge tone={sevMeta.tone}>{sevMeta.label}</Badge>
             <Badge tone="neutral">{catMeta.label}</Badge>
-            <Badge tone={stMeta.tone} dot>
-              {stMeta.label}
-            </Badge>
+            {isRecoveredPendingClosure ? (
+              <Badge tone="ok" dot>
+                Recuperado · Pendiente cierre
+              </Badge>
+            ) : (
+              <Badge tone={stMeta.tone} dot>
+                {stMeta.label}
+              </Badge>
+            )}
             {incident.occurrences > 1 && <Badge tone="accent">×{incident.occurrences}</Badge>}
           </div>
         ) : undefined
@@ -134,24 +173,30 @@ export function IncidentDrawer({
         incident ? (
           incident.status !== "resolved" ? (
             <>
-              {incident.status !== "investigating" && (
+              {incident.status !== "investigating" && !isRecoveredPendingClosure && (
                 <Button
                   variant="secondary"
                   disabled={updating}
                   onClick={() => void changeStatus("investigating")}
                 >
-                  <Search className="h-3.5 w-3.5 text-warn" />
+                  <Search className="h-3.5 w-3.5 text-info" />
                   Investigar
                 </Button>
               )}
-              <Button
-                variant="success"
-                disabled={updating}
-                onClick={() => void changeStatus("resolved")}
-              >
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                Marcar resuelta
-              </Button>
+              {isRecoveredPendingClosure && !hasPostRecoveryNote ? (
+                <span className="text-xs text-ink-3">
+                  Envía una nota final de resolución para habilitar el cierre.
+                </span>
+              ) : (
+                <Button
+                  variant="success"
+                  disabled={updating}
+                  onClick={() => void changeStatus("resolved")}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Marcar como resuelta
+                </Button>
+              )}
             </>
           ) : (
             <Button
@@ -168,6 +213,22 @@ export function IncidentDrawer({
     >
       {incident && (
         <div className="space-y-5">
+          {isRecoveredPendingClosure && (
+            <div className="rounded-xl border border-ok/35 bg-ok/10 p-3.5 text-xs leading-relaxed text-ink">
+              <div className="font-semibold text-ok">
+                Servicio recuperado automáticamente ({new Date(autoRecoveredAt!).toLocaleString("es-MX")})
+              </div>
+              <p className="mt-1 text-ink-2">
+                {recoveryMessage ? `${recoveryMessage} ` : ""}
+                La incidencia permanece aquí para que escribas el comentario final en{" "}
+                <strong className="text-ink">Notas de investigación</strong> explicando cómo se
+                resolvió. Al enviarlo, aparecerá el botón{" "}
+                <strong className="text-ink">Marcar como resuelta</strong> y tus notas quedarán
+                guardadas en el panel público.
+              </p>
+            </div>
+          )}
+
           <p className="text-[13.5px] leading-relaxed text-ink-2">{incident.description}</p>
 
           {/* Resumen clave */}
@@ -307,12 +368,28 @@ export function IncidentDrawer({
                 </p>
               )}
 
+              <p className="text-[11px] text-ink-3">
+                Las notas guardadas aquí se muestran en este panel y también como actualizaciones
+                públicas en <code className="font-mono">/status</code>, permaneciendo visibles
+                incluso después de cerrar la incidencia.
+              </p>
+
+              {noteError && (
+                <p className="rounded-lg border border-crit/30 bg-crit/10 px-2.5 py-1.5 text-xs text-crit">
+                  {noteError}
+                </p>
+              )}
+
               <form onSubmit={(e) => void handleAddNote(e)} className="flex gap-2 pt-1">
                 <TextInput
                   type="text"
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
-                  placeholder="Añadir hallazgo o acción correctiva…"
+                  placeholder={
+                    isRecoveredPendingClosure
+                      ? "Describe cómo se resolvió la incidencia…"
+                      : "Añadir hallazgo, causa detectada o acción correctiva…"
+                  }
                 />
                 <Button
                   type="submit"
@@ -323,6 +400,24 @@ export function IncidentDrawer({
                   Guardar
                 </Button>
               </form>
+
+              {showResolveAfterNote && (
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-ok/30 bg-ok/10 px-3 py-2">
+                  <span className="text-xs text-ink-2">
+                    Nota guardada. Ya puedes cerrar esta incidencia del libro activo.
+                  </span>
+                  <Button
+                    type="button"
+                    variant="success"
+                    size="sm"
+                    disabled={updating}
+                    onClick={() => void changeStatus("resolved")}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    Marcar como resuelta
+                  </Button>
+                </div>
+              )}
             </div>
           </div>
 

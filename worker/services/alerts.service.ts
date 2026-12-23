@@ -45,7 +45,7 @@ const CATEGORY_LABEL: Record<IncidentCategory, string> = {
   block: "Bloqueo",
   security: "Seguridad",
   error: "Error de aplicación",
-  deployment: "Despliegue Vercel",
+  deployment: "Despliegue",
 };
 
 export async function sendIncidentAlert(env: Env, payload: AlertPayload): Promise<void> {

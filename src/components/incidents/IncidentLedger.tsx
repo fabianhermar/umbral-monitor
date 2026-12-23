@@ -84,7 +84,7 @@ export function IncidentLedger({
             <InfoTip glossaryKey="occurrences-fingerprint" align="left" />
           </span>
         }
-        description="Eventos deduplicados por huella criptográfica entre monitor HTTP, Cloudflare, Vercel y SDK."
+        description="Eventos deduplicados por huella criptográfica entre monitor HTTP multi-hosting, Cloudflare y conectores."
         action={
           <>
             <Badge tone="neutral">
@@ -182,6 +182,10 @@ export function IncidentLedger({
             const sev = getSeverityMeta(inc.severity);
             const st = getIncidentStatusMeta(inc.status);
             const site = siteMap.get(inc.site_id);
+            const isRecoveredPendingClosure =
+              inc.status !== "resolved" &&
+              typeof inc.metadata?.autoRecoveredAt === "string" &&
+              inc.metadata.autoRecoveredAt.length > 0;
 
             return (
               <button
@@ -220,9 +224,15 @@ export function IncidentLedger({
                 </div>
 
                 <div className="hidden shrink-0 flex-col items-end gap-1 sm:flex">
-                  <Badge tone={st.tone} dot>
-                    {st.label}
-                  </Badge>
+                  {isRecoveredPendingClosure ? (
+                    <Badge tone="ok" dot>
+                      Recuperado · Pendiente cierre
+                    </Badge>
+                  ) : (
+                    <Badge tone={st.tone} dot>
+                      {st.label}
+                    </Badge>
+                  )}
                   <span className="font-mono text-[11px] tabular-nums text-ink-3">
                     {formatIncidentDuration(inc.started_at, inc.resolved_at)} ·{" "}
                     {formatRelativeTime(inc.last_seen_at)}
