@@ -28,7 +28,7 @@
 
 <br />
 
-[Overview](#-what-is-umbral-explained-for-everyone) · [Under the Hood](#-under-the-hood-architecture) · [Features](#-complete-feature-suite) · [Secrets Guide](#-step-by-step-guide-how-to-obtain-every-secret) · [Deployment](#-step-by-step-deployment-from-scratch) · [Security Policy](./SECURITY.md)
+[Overview](#-what-is-umbral-explained-for-everyone) · [Under the Hood](#-under-the-hood-architecture) · [Features](#-complete-feature-suite) · [Agent Prompt](#-quick-setup-with-an-ai-agent-agent-prompt) · [Secrets Guide](#-step-by-step-guide-how-to-obtain-every-secret) · [Deployment](#-step-by-step-deployment-from-scratch) · [Security Policy](./SECURITY.md)
 
 </div>
 
@@ -205,6 +205,67 @@ node -e "const c=require('crypto'); const ids=['my-main-site','my-app']; console
 1. In your private Discord server, click the **gear icon (`Edit Channel`)** next to your alerts channel.
 2. Go to **Integrations** → **Webhooks** → **New Webhook**.
 3. Name it `UMBRAL`, upload [public/logo-mark.png](public/logo-mark.png) as the avatar, and click **Copy Webhook URL**.
+
+---
+
+## 🤖 Quick Setup with an AI Agent (AGENT PROMPT)
+
+If you cloned this repository and want to configure **UMBRAL** with your own domains and environment variables in just a few minutes, copy and paste the prompt below into your coding agent (Antigravity, Claude Code, Cursor, Windsurf, Copilot, etc.):
+
+```text
+Help me configure UMBRAL (Private Perimeter & Incident Observatory) from scratch to monitor my websites.
+
+Follow this step-by-step workflow and DO NOT invent domains, IDs, or secrets:
+
+### PHASE 1 — Domain & Preferences Interview
+Ask me these questions clearly before editing any files:
+1. Which domains or web applications do you want to monitor? For each site, ask for:
+   - Display name (e.g., "Portfolio", "Main App", "API").
+   - Primary domain and allowed hosts (e.g., `mydomain.com`, `www.mydomain.com`).
+   - Exact HTTPS monitoring URL (`checkUrl`, e.g., `https://mydomain.com` or `https://api.mydomain.com/health`).
+   - Hosting provider (Cloudflare Workers/Pages, Netlify, GitHub Pages, VPS, Railway, Render, Vercel, etc. — UMBRAL works with any provider).
+   - Should it appear on the public status page (`/status`)? Under which visual group (e.g., "Websites", "APIs", "Tools")?
+   - Does it have sub-components with their own health endpoint (e.g., `/api/health`)?
+   - Optional: `cloudflareZoneId` (if using Cloudflare to sync WAF/DDoS events) and `vercelProjectId` (only if the project is hosted on Vercel).
+2. Is your repository public or private?
+   - If **public** (recommended): keep `config/sites.config.ts` with placeholder examples and generate the JSON ready for the `SITES_CONFIG_JSON` secret.
+   - If **private**: update `config/sites.config.ts` directly.
+3. What should your public status page be called (`STATUS_PAGE_TITLE`, `STATUS_PAGE_SUBTITLE`, `STATUS_PAGE_BRAND_URL`)?
+4. Which optional integrations do you want to enable?
+   - Alerts: Telegram and/or Discord.
+   - Security: Cloudflare Access (Zero Trust JWT) or admin key only (`DASHBOARD_API_KEY`).
+   - Cloudflare WAF sync (`CLOUDFLARE_API_TOKEN`) and/or Vercel deployment tracking (`VERCEL_API_TOKEN`).
+   - Real-time Audience & Speed Insights (`/beacon.js`) or HMAC-signed SDK ingestion (`SITE_SECRETS_JSON`).
+
+### PHASE 2 — Apply Domain & Database Configuration
+Using my answers:
+1. Generate or update the site allowlist (`SITES_CONFIG_JSON` or `config/sites.config.ts`) matching the `SiteConfig` schema in `config/sites.config.ts` (`id`, `name`, `domain`, `allowedHosts`, `checkUrl`, `provider`, `public`, `group`, `description`, `kind`, plus optional `cloudflareZoneId`/`vercelProjectId`/`components`).
+2. Create a local `.dev.vars` based on `.dev.vars.example` (never commit secrets and confirm `.dev.vars` remains in `.gitignore`).
+3. Inspect `wrangler.jsonc` and give me the exact command to create my own D1 database (`pnpx wrangler d1 create umbral-incidents-db`) and update `database_id` in `wrangler.jsonc`.
+4. Run `pnpm check` to confirm TypeScript, tests, and the production build pass with zero errors.
+
+### PHASE 3 — Exact Environment Variables & Deployment Guide
+Once the domains are configured, give me a copy-pasteable step-by-step checklist:
+1. **Create & migrate D1:**
+   - `pnpx wrangler d1 create umbral-incidents-db` (and update `database_id` in `wrangler.jsonc`)
+   - `pnpm db:migrate:local` and `pnpm db:migrate:remote`
+2. **Set required secrets in Cloudflare (`pnpx wrangler secret put <NAME>`):**
+   - `DASHBOARD_ADMIN_EMAIL` (your admin email)
+   - `DASHBOARD_API_KEY` (long random master key to sign in to the private dashboard)
+   - `SITES_CONFIG_JSON` (the exact JSON generated in Phase 2, if the repo is public)
+3. **Set optional secrets based on what I chose:**
+   - `CLOUDFLARE_API_TOKEN` (read-only: `Zone -> Analytics:Read` and `Firewall Services:Read`)
+   - `SITE_SECRETS_JSON` (per-`siteId` HMAC secrets if using `/api/ingest`)
+   - `TELEGRAM_BOT_TOKEN` & `TELEGRAM_CHAT_ID` and/or `DISCORD_WEBHOOK_URL`
+   - `CF_ACCESS_TEAM_DOMAIN` & `CF_ACCESS_AUD` (if protecting the dashboard with Cloudflare Zero Trust)
+   - `STATUS_PAGE_TITLE`, `STATUS_PAGE_SUBTITLE`, `STATUS_PAGE_BRAND_URL`
+   - `VERCEL_API_TOKEN` (only if monitoring Vercel deployments)
+   - `UPTIME_PROBE_SECRET` (optional: sends `X-Umbral-Probe-Secret` header so you can add a Cloudflare WAF Skip rule for full `HDR` security-header auditing)
+4. **Deploy & verify:**
+   - `pnpm deploy`
+   - How to sign in to the private panel, run the first manual scan, verify `/status` (and bind `status.mydomain.com` via Cloudflare Workers Custom Domains).
+   - If I enabled `/beacon.js`, give me the exact `<script defer src="https://<your-worker>/beacon.js" data-site-id="<id>"></script>` snippet for each site.
+```
 
 ---
 

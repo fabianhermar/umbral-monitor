@@ -28,7 +28,7 @@
 
 <br />
 
-[¿Qué es UMBRAL?](#-qué-es-umbral-explicado-para-todos) · [Qué hay detrás](#-qué-hay-detrás-arquitectura-interna) · [Funcionalidades](#-todo-lo-que-hace-umbral) · [Guía de Secretos](#-guía-paso-a-paso-cómo-obtener-cada-secreto) · [Despliegue](#-despliegue-paso-a-paso-desde-cero) · [Política de Seguridad](./SECURITY.md)
+[¿Qué es UMBRAL?](#-qué-es-umbral-explicado-para-todos) · [Qué hay detrás](#-qué-hay-detrás-arquitectura-interna) · [Funcionalidades](#-todo-lo-que-hace-umbral) · [Agent Prompt](#-configuración-rápida-con-agente-ia-agent-prompt) · [Guía de Secretos](#-guía-paso-a-paso-cómo-obtener-cada-secreto) · [Despliegue](#-despliegue-paso-a-paso-desde-cero) · [Política de Seguridad](./SECURITY.md)
 
 </div>
 
@@ -212,6 +212,67 @@ Copia el JSON resultante (ej. `{"mi-sitio-1":"a8f9...","mi-sitio-2":"91c4..."}`)
 1. En tu servidor privado de Discord, pasa el cursor sobre el canal donde quieras recibir alertas y pulsa el **engranaje (`Editar canal`)**.
 2. Entra a **Integraciones** → **Webhooks** → **Nuevo Webhook**.
 3. Ponle nombre `UMBRAL`, súbele el icono [public/logo-mark.png](public/logo-mark.png) como avatar y pulsa **Copiar URL de webhook**.
+
+---
+
+## 🤖 Configuración rápida con Agente IA (AGENT PROMPT)
+
+Si clonaste este repositorio y quieres configurar **UMBRAL** con tus propios dominios y variables de entorno en pocos minutos, copia y pega el siguiente prompt en tu agente de código (Antigravity, Claude Code, Cursor, Windsurf, Copilot, etc.):
+
+```text
+Ayúdame a configurar UMBRAL (Private Perimeter & Incident Observatory) desde cero para monitorear mis sitios web.
+
+Sigue este flujo paso a paso y NO inventes dominios, IDs ni secretos:
+
+### FASE 1 — Entrevista de dominios y preferencias
+Hazme estas preguntas de forma clara antes de editar archivos:
+1. ¿Qué dominios o aplicaciones web quieres monitorear? Para cada sitio pídeme:
+   - Nombre visible (ej. "Portafolio", "App Principal", "API").
+   - Dominio principal y hosts permitidos (ej. `midominio.com`, `www.midominio.com`).
+   - URL exacta de monitoreo HTTPS (`checkUrl`, ej. `https://midominio.com` o `https://api.midominio.com/health`).
+   - Proveedor de hosting (Cloudflare Workers/Pages, Netlify, GitHub Pages, VPS, Railway, Render, Vercel, etc. — UMBRAL funciona con cualquier proveedor).
+   - ¿Quieres mostrarlo en el panel público de estado (`/status`)? ¿En qué grupo visual (ej. "Sitios Web", "APIs", "Herramientas")?
+   - ¿Tiene sub-componentes con endpoint propio (ej. `/api/health`)?
+   - Opcional: `cloudflareZoneId` (si usa Cloudflare para sincronizar WAF/DDoS) y `vercelProjectId` (solo si el proyecto está en Vercel).
+2. ¿Tu repositorio es público o privado?
+   - Si es **público** (recomendado): mantenemos `config/sites.config.ts` con los datos de ejemplo y generamos el JSON listo para el secreto `SITES_CONFIG_JSON`.
+   - Si es **privado**: actualizamos directamente `config/sites.config.ts`.
+3. ¿Cómo se llamará tu página pública de estado (`STATUS_PAGE_TITLE`, `STATUS_PAGE_SUBTITLE`, `STATUS_PAGE_BRAND_URL`)?
+4. ¿Qué integraciones opcionales deseas activar?
+   - Alertas: Telegram y/o Discord.
+   - Seguridad: Cloudflare Access (Zero Trust JWT) o solo clave de administrador (`DASHBOARD_API_KEY`).
+   - Sincronización WAF de Cloudflare (`CLOUDFLARE_API_TOKEN`) y/o despliegues de Vercel (`VERCEL_API_TOKEN`).
+   - Analíticas/Speed Insights en tiempo real (`/beacon.js`) o ingesta SDK firmada (`SITE_SECRETS_JSON`).
+
+### FASE 2 — Aplicar configuración de dominios y base de datos
+Con mis respuestas:
+1. Genera o actualiza la lista blanca de sitios (`SITES_CONFIG_JSON` o `config/sites.config.ts`) respetando el esquema `SiteConfig` en `config/sites.config.ts` (`id`, `name`, `domain`, `allowedHosts`, `checkUrl`, `provider`, `public`, `group`, `description`, `kind`, y opcionales `cloudflareZoneId`/`vercelProjectId`/`components`).
+2. Crea `.dev.vars` local basado en `.dev.vars.example` (sin commitear secretos y verificando que `.dev.vars` siga en `.gitignore`).
+3. Verifica `wrangler.jsonc` e indícame el comando para crear mi propia base de datos D1 (`pnpx wrangler d1 create umbral-incidents-db`) y actualizar `database_id` en `wrangler.jsonc`.
+4. Ejecuta `pnpm check` para confirmar que TypeScript, pruebas y build pasan sin errores.
+
+### FASE 3 — Guía exacta de variables de entorno y despliegue
+Al terminar la configuración de dominios, entrégame una lista paso a paso con los comandos exactos listos para copiar y pegar:
+1. **Crear y migrar D1:**
+   - `pnpx wrangler d1 create umbral-incidents-db` (y actualizar `database_id` en `wrangler.jsonc`)
+   - `pnpm db:migrate:local` y `pnpm db:migrate:remote`
+2. **Configurar secretos obligatorios en Cloudflare (`pnpx wrangler secret put <NOMBRE>`):**
+   - `DASHBOARD_ADMIN_EMAIL` (tu correo de administrador)
+   - `DASHBOARD_API_KEY` (clave larga aleatoria para iniciar sesión en el panel privado)
+   - `SITES_CONFIG_JSON` (el JSON exacto con mis sitios generado en la Fase 2, si el repo es público)
+3. **Configurar secretos opcionales según lo que elegí:**
+   - `CLOUDFLARE_API_TOKEN` (solo lectura: `Zone -> Analytics:Read` y `Firewall Services:Read`)
+   - `SITE_SECRETS_JSON` (claves HMAC por `siteId` si usaré `/api/ingest`)
+   - `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` y/o `DISCORD_WEBHOOK_URL`
+   - `CF_ACCESS_TEAM_DOMAIN` y `CF_ACCESS_AUD` (si protejo el panel con Cloudflare Zero Trust)
+   - `STATUS_PAGE_TITLE`, `STATUS_PAGE_SUBTITLE`, `STATUS_PAGE_BRAND_URL`
+   - `VERCEL_API_TOKEN` (solo si tengo proyectos en Vercel)
+   - `UPTIME_PROBE_SECRET` (opcional: envía `X-Umbral-Probe-Secret` para crear una regla WAF Skip en Cloudflare si quiero auditoría completa de cabeceras `HDR`)
+4. **Desplegar y verificar:**
+   - `pnpm deploy`
+   - Cómo entrar al panel privado, lanzar el primer escaneo manual y verificar el panel público en `/status` (y cómo enlazar `status.midominio.com` desde Cloudflare Workers Custom Domains).
+   - Si activé `/beacon.js`, entrégame la etiqueta `<script defer src="https://<tu-worker>/beacon.js" data-site-id="<id>"></script>` lista para pegar en cada sitio.
+```
 
 ---
 
