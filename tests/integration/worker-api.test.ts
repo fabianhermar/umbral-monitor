@@ -305,4 +305,26 @@ describe("Monitor HTTP Multi-Hosting — Retos Cloudflare WAF/Bot Fight Mode (40
     expect(results[0].ok).toBe(true);
     expect(results[0].status).toBe("up");
   });
+
+  it("tampoco marca ca\u00eddo un 403 emitido por el borde de Cloudflare aunque no traiga cf-mitigated ni cuerpo de reto", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("Forbidden", {
+        status: 403,
+        headers: { server: "cloudflare", "cf-ray": "a6e43accfe1f4bb4-LAX" },
+      })
+    );
+    const env = makeProdEnv({
+      SITES_CONFIG_JSON: JSON.stringify([
+        {
+          id: "fabian",
+          name: "Portfolio",
+          domain: "fabianh.me",
+          allowedHosts: ["fabianh.me"],
+          checkUrl: "https://fabianh.me",
+        },
+      ]),
+    });
+    const results = await runUptimeChecks(env);
+    expect(results[0].ok).toBe(true);
+  });
 });

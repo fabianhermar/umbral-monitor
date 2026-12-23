@@ -59,15 +59,16 @@ function isExpectedHttpStatus(
  * en lugar de una caída real del sitio.
  */
 async function isCloudflareBotChallenge(response: Response): Promise<boolean> {
-  if (response.status !== 403) return false;
-  const cfMitigated = response.headers.get("cf-mitigated");
-  if (cfMitigated && cfMitigated.toLowerCase().includes("challenge")) {
+  if (response.status !== 403 && response.status !== 429) return false;
+  if (response.headers.get("cf-mitigated")) {
     return true;
   }
   const server = response.headers.get("server")?.toLowerCase() ?? "";
   const hasCfRay = Boolean(response.headers.get("cf-ray"));
-  if (!server.includes("cloudflare") && !hasCfRay) {
-    return false;
+  // Un 403/429 emitido por el borde de Cloudflare demuestra que el dominio resuelve y el
+  // borde responde: es un bloqueo/reto WAF contra la sonda, no una caída del sitio.
+  if (server.includes("cloudflare") || hasCfRay) {
+    return true;
   }
   try {
     const sample = (await response.text()).slice(0, 4096);
@@ -150,7 +151,7 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
     ok = isExpectedHttpStatus(response.status, site.expectedStatus) && !downgradedToHttp;
 
     let bodyConsumed = false;
-    if (!ok && !downgradedToHttp && response.status === 403) {
+    if (!ok && !downgradedToHttp && (response.status === 403 || response.status === 429)) {
       const isCfChallenge = await isCloudflareBotChallenge(response);
       bodyConsumed = true;
       if (isCfChallenge) {
@@ -357,7 +358,7 @@ async function checkComponentEndpoint(
       isExpectedHttpStatus(response.status, component.expectedStatus ?? site.expectedStatus) &&
       !downgradedToHttp;
     let bodyConsumed = false;
-    if (!ok && !downgradedToHttp && response.status === 403) {
+    if (!ok && !downgradedToHttp && (response.status === 403 || response.status === 429)) {
       const isCfChallenge = await isCloudflareBotChallenge(response);
       bodyConsumed = true;
       if (isCfChallenge) {
