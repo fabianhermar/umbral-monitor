@@ -19,6 +19,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { reportAppError, reportSecurityBlock } from "../../sdk/vercel-monitor";
+import { runUptimeChecks } from "../../worker/collectors/uptime.collector";
 import worker from "../../worker/index";
 import type { Env } from "../../worker/types";
 
@@ -267,5 +268,41 @@ describe("Aislamiento total del Modo Demo (DEMO_MODE=true)", () => {
       sixthStatus = res.status;
     }
     expect(sixthStatus).toBe(429);
+  });
+});
+
+describe("Monitor HTTP Multi-Hosting — Retos Cloudflare WAF/Bot Fight Mode (403)", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("no marca como caído un sitio operativo cuando Cloudflare responde 403 con reto anti-bot (cf-mitigated: challenge)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response("<html><title>Just a moment...</title></html>", {
+        status: 403,
+        headers: {
+          server: "cloudflare",
+          "cf-ray": "a6e43accfe1f4bb4-LAX",
+          "cf-mitigated": "challenge",
+        },
+      })
+    );
+
+    const env = makeProdEnv({
+      SITES_CONFIG_JSON: JSON.stringify([
+        {
+          id: "boxode",
+          name: "Boxode",
+          domain: "boxode.org",
+          allowedHosts: ["boxode.org"],
+          checkUrl: "https://boxode.org",
+        },
+      ]),
+    });
+
+    const results = await runUptimeChecks(env);
+    expect(results).toHaveLength(1);
+    expect(results[0].ok).toBe(true);
+    expect(results[0].status).toBe("up");
   });
 });

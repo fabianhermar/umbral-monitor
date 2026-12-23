@@ -87,6 +87,9 @@ export interface Env {
   STATUS_PAGE_SUBTITLE?: string;
   STATUS_PAGE_BRAND_URL?: string;
   STATUS_PAGE_HOSTS?: string;
+
+  // Cabecera secreta opcional enviada por las sondas de uptime para omitir retos WAF/Bot Fight Mode
+  UPTIME_PROBE_SECRET?: string;
 }
 
 export interface IncidentRow {

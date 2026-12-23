@@ -40,6 +40,8 @@ import { invalidatePublicStatusCache } from "../routes/status.routes";
 import type { Env, SiteOperationalStatus } from "../types";
 
 const DEFAULT_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const CF_CHALLENGE_BODY_REGEX =
+  /just a moment|challenge-platform|cf-browser-verification|attention required|error code:\s*10\d\d|cloudflare ray id/i;
 
 function isExpectedHttpStatus(
   statusCode: number,
@@ -49,6 +51,30 @@ function isExpectedHttpStatus(
     return expectedStatus.includes(statusCode);
   }
   return (statusCode >= 200 && statusCode < 300) || DEFAULT_REDIRECT_STATUSES.has(statusCode);
+}
+
+/**
+ * Detecta cuando un HTTP 403 proviene de un reto/bloqueo anti-bot de Cloudflare
+ * (Bot Fight Mode / Managed Challenge / WAF) contra la IP del Worker monitor,
+ * en lugar de una caída real del sitio.
+ */
+async function isCloudflareBotChallenge(response: Response): Promise<boolean> {
+  if (response.status !== 403) return false;
+  const cfMitigated = response.headers.get("cf-mitigated");
+  if (cfMitigated && cfMitigated.toLowerCase().includes("challenge")) {
+    return true;
+  }
+  const server = response.headers.get("server")?.toLowerCase() ?? "";
+  const hasCfRay = Boolean(response.headers.get("cf-ray"));
+  if (!server.includes("cloudflare") && !hasCfRay) {
+    return false;
+  }
+  try {
+    const sample = (await response.text()).slice(0, 4096);
+    return CF_CHALLENGE_BODY_REGEX.test(sample);
+  } catch {
+    return false;
+  }
 }
 
 interface HeaderAuditResult {
@@ -96,17 +122,23 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
       throw new Error("La URL de monitoreo debe usar HTTPS obligatoriamente.");
     }
 
+    const probeHeaders: Record<string, string> = {
+      "User-Agent":
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+      "Cache-Control": "no-cache",
+      Pragma: "no-cache",
+      "X-Umbral-Monitor": "1",
+    };
+    if (env.UPTIME_PROBE_SECRET?.trim()) {
+      probeHeaders["X-Umbral-Probe-Secret"] = env.UPTIME_PROBE_SECRET.trim();
+    }
+
     const fetchInit: RequestInit & { cf?: Record<string, unknown> } = {
       method: "GET",
       redirect: "follow",
-      headers: {
-        "User-Agent":
-          "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
-        "Cache-Control": "no-cache",
-        Pragma: "no-cache",
-      },
+      headers: probeHeaders,
       cf: { cacheTtl: 0, cacheEverything: false },
       signal: AbortSignal.timeout(SECURITY_LIMITS.UPTIME_TIMEOUT_MS),
     };
@@ -116,6 +148,17 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
     cfRay = response.headers.get("cf-ray");
     const downgradedToHttp = Boolean(response.url && response.url.startsWith("http://"));
     ok = isExpectedHttpStatus(response.status, site.expectedStatus) && !downgradedToHttp;
+
+    let bodyConsumed = false;
+    if (!ok && !downgradedToHttp && response.status === 403) {
+      const isCfChallenge = await isCloudflareBotChallenge(response);
+      bodyConsumed = true;
+      if (isCfChallenge) {
+        // El sitio está operativo detrás de Cloudflare Bot Fight Mode / Managed Challenge;
+        // no marcarlo como caído (falso positivo por IP de Cloudflare Worker).
+        ok = true;
+      }
+    }
 
     if (!ok) {
       if (downgradedToHttp) {
@@ -135,7 +178,9 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
       headerAudit = auditSecurityHeaders(response.headers, downgradedToHttp);
     }
 
-    await response.body?.cancel();
+    if (!bodyConsumed) {
+      await response.body?.cancel();
+    }
   } catch (err) {
     ok = false;
     errorMessage = err instanceof Error ? err.message : "Error de red / timeout";
@@ -285,15 +330,21 @@ async function checkComponentEndpoint(
   let cfRay: string | null = null;
 
   try {
+    const compHeaders: Record<string, string> = {
+      "User-Agent": "UMBRAL-Status-Monitor/2.0",
+      Accept: "application/json, text/html, */*;q=0.8",
+      "Cache-Control": "no-cache",
+      Pragma: "no-cache",
+      "X-Umbral-Monitor": "1",
+    };
+    if (env.UPTIME_PROBE_SECRET?.trim()) {
+      compHeaders["X-Umbral-Probe-Secret"] = env.UPTIME_PROBE_SECRET.trim();
+    }
+
     const compFetchInit: RequestInit & { cf?: Record<string, unknown> } = {
       method: "GET",
       redirect: "follow",
-      headers: {
-        "User-Agent": "UMBRAL-Status-Monitor/2.0",
-        Accept: "application/json, text/html, */*;q=0.8",
-        "Cache-Control": "no-cache",
-        Pragma: "no-cache",
-      },
+      headers: compHeaders,
       cf: { cacheTtl: 0, cacheEverything: false },
       signal: AbortSignal.timeout(SECURITY_LIMITS.UPTIME_TIMEOUT_MS),
     };
@@ -305,12 +356,22 @@ async function checkComponentEndpoint(
     ok =
       isExpectedHttpStatus(response.status, component.expectedStatus ?? site.expectedStatus) &&
       !downgradedToHttp;
+    let bodyConsumed = false;
+    if (!ok && !downgradedToHttp && response.status === 403) {
+      const isCfChallenge = await isCloudflareBotChallenge(response);
+      bodyConsumed = true;
+      if (isCfChallenge) {
+        ok = true;
+      }
+    }
     if (!ok) {
       errorMessage = downgradedToHttp
         ? "Redirección insegura hacia HTTP"
         : `Estado HTTP inesperado: ${response.status}`;
     }
-    await response.body?.cancel();
+    if (!bodyConsumed) {
+      await response.body?.cancel();
+    }
   } catch (err) {
     ok = false;
     errorMessage = err instanceof Error ? err.message : "Error de red / timeout";
