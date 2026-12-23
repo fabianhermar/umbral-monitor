@@ -25,9 +25,10 @@
 import { spawn, spawnSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 
 const IS_WIN = process.platform === "win32";
-const NPX_BIN = IS_WIN ? "npx.cmd" : "npx";
+const WRANGLER_JS = path.resolve("node_modules/wrangler/bin/wrangler.js");
 
 const CI_API_KEY = "ci_e2e_master_dashboard_key_2026_secure!";
 const CI_SITE_ID = "e2e-test-site";
@@ -101,9 +102,15 @@ async function runPrivateWorkerE2E() {
   );
 
   const proc = spawn(
-    NPX_BIN,
-    ["wrangler", "dev", "--env-file", tempEnvPath, "--port", String(port), "--ip", "127.0.0.1"],
-    { shell: IS_WIN, detached: !IS_WIN, stdio: ["ignore", "pipe", "pipe"] }
+    process.execPath,
+    [WRANGLER_JS, "dev", "--env-file", tempEnvPath, "--port", String(port), "--ip", "127.0.0.1"],
+    {
+      detached: !IS_WIN,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Evita que Miniflare descargue cf.json desde una IP de datacenter (CI/Azure),
+      // donde Cloudflare asigna botManagement.score=1 y hace que /api/beacon ignore los hits.
+      env: { ...process.env, CLOUDFLARE_CF_FETCH_ENABLED: "false" },
+    }
   );
 
   let logs = "";
@@ -269,6 +276,7 @@ async function runPrivateWorkerE2E() {
         language: "es-MX",
       }),
     });
+    const beaconHitText = await beaconHitRes.text();
     const analyticsRes = await fetch(
       `${base}/api/dashboard/analytics?siteId=${CI_SITE_ID}&hours=24`,
       { headers: authHeaders }
@@ -281,7 +289,7 @@ async function runPrivateWorkerE2E() {
         analyticsRes.status === 200 &&
         analyticsJson.realtime?.activeVisitors5m >= 1 &&
         analyticsJson.topPages?.[0]?.path === "/precios",
-      `active=${analyticsJson.realtime?.activeVisitors5m}, topPath=${analyticsJson.topPages?.[0]?.path}`,
+      `beacon=${beaconHitRes.status} ${beaconHitText}, active=${analyticsJson.realtime?.activeVisitors5m}, topPath=${analyticsJson.topPages?.[0]?.path}`,
     ]);
 
     // 8. Speed Insights (Core Web Vitals reales en D1 -> cálculo P75 y RES)
@@ -311,6 +319,7 @@ async function runPrivateWorkerE2E() {
         },
       }),
     });
+    const vitalsHitText = await vitalsHitRes.text();
     const vitalsRes = await fetch(
       `${base}/api/dashboard/vitals?siteId=${CI_SITE_ID}&hours=24&device=desktop`,
       { headers: authHeaders }
@@ -322,7 +331,7 @@ async function runPrivateWorkerE2E() {
         vitalsRes.status === 200 &&
         vitalsJson.realExperienceScore >= 90 &&
         vitalsJson.metrics?.lcp?.p75 === 1540,
-      `RES=${vitalsJson.realExperienceScore}, LCP_P75=${vitalsJson.metrics?.lcp?.p75}ms`,
+      `vitals=${vitalsHitRes.status} ${vitalsHitText}, RES=${vitalsJson.realExperienceScore}, LCP_P75=${vitalsJson.metrics?.lcp?.p75}ms`,
     ]);
   } finally {
     killProcess(proc);
@@ -339,9 +348,9 @@ async function runDemoWorkerE2E() {
   const port = 8792;
   const base = `http://127.0.0.1:${port}`;
   const proc = spawn(
-    NPX_BIN,
+    process.execPath,
     [
-      "wrangler",
+      WRANGLER_JS,
       "dev",
       "--config",
       "wrangler.demo.jsonc",
@@ -350,7 +359,13 @@ async function runDemoWorkerE2E() {
       "--ip",
       "127.0.0.1",
     ],
-    { shell: IS_WIN, detached: !IS_WIN, stdio: ["ignore", "pipe", "pipe"] }
+    {
+      detached: !IS_WIN,
+      stdio: ["ignore", "pipe", "pipe"],
+      // Evita que Miniflare descargue cf.json desde una IP de datacenter (CI/Azure),
+      // donde Cloudflare asigna botManagement.score=1 y hace que /api/beacon ignore los hits.
+      env: { ...process.env, CLOUDFLARE_CF_FETCH_ENABLED: "false" },
+    }
   );
 
   let logs = "";
