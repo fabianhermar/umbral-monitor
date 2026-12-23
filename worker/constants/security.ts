@@ -49,7 +49,7 @@ export const SEVERITY_RANK: Record<IncidentSeverity, number> = {
   critical: 4,
 };
 
-/** Códigos HTTP propios de Cloudflare cuando falla la conexión con el origen (Vercel) */
+/** Códigos HTTP propios de Cloudflare cuando falla la conexión con el servidor de origen */
 export const CF_ORIGIN_ERROR_CODES = new Set([520, 521, 522, 523, 524, 525, 526, 530]);
 
 /** Límites defensivos para evitar abuso de memoria o payloads maliciosos */

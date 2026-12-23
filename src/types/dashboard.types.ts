@@ -43,6 +43,9 @@ export interface UptimeBarPoint {
   ok: boolean;
   latencyMs: number;
   statusCode: number | null;
+  status?: "ok" | "degraded" | "outage" | "maintenance";
+  incidentTitle?: string | null;
+  incidentSeverity?: IncidentSeverity | null;
 }
 
 export interface SiteSummary {
@@ -65,13 +68,14 @@ export interface SiteSummary {
   hasCloudflareZone: boolean;
   hasVercelProject: boolean;
   lastVercelState: string | null;
+  provider?: string | null;
   recentBars: UptimeBarPoint[];
 }
 
 export interface OverviewResponse {
   isDemo?: boolean;
   auth: {
-    mode: "cloudflare-access" | "api-key" | "development" | "demo";
+    mode: "cloudflare-access" | "session" | "api-key" | "development" | "demo";
     user: string;
   };
   integrations: {

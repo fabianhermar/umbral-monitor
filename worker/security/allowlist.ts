@@ -100,7 +100,7 @@ function parseSitesFromSecret(rawJson: string): readonly SiteConfig[] | null {
         checkUrl: obj.checkUrl.trim(),
         expectedStatus: Array.isArray(obj.expectedStatus)
           ? obj.expectedStatus.filter((n): n is number => typeof n === "number")
-          : [200, 204, 301, 302, 307, 308],
+          : undefined,
         latencyWarnMs: typeof obj.latencyWarnMs === "number" ? obj.latencyWarnMs : 2500,
         cloudflareZoneId:
           typeof obj.cloudflareZoneId === "string" ? obj.cloudflareZoneId.trim() : "",
@@ -108,6 +108,10 @@ function parseSitesFromSecret(rawJson: string): readonly SiteConfig[] | null {
           typeof obj.vercelProjectId === "string" ? obj.vercelProjectId.trim() : "",
         vercelTeamId:
           typeof obj.vercelTeamId === "string" ? obj.vercelTeamId.trim() : undefined,
+        provider:
+          typeof obj.provider === "string" && obj.provider.trim().length > 0
+            ? obj.provider.trim()
+            : undefined,
         checkSecurityHeaders: obj.checkSecurityHeaders !== false,
         attackAlertThreshold5m:
           typeof obj.attackAlertThreshold5m === "number" ? obj.attackAlertThreshold5m : 15,

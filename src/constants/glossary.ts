@@ -73,7 +73,7 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     accent: "var(--signal-crimson)",
     summary: "El sitio dejó de responder en 2 o más chequeos consecutivos.",
     details:
-      "Se activa tras confirmar al menos 2 fallos seguidos (timeout > 10s, error de red, error 5xx de Vercel o 52x de Cloudflare). Abre automáticamente una incidencia CRÍTICA y envía alerta inmediata si tienes Telegram/Discord configurado. Se cierra sola cuando el sitio vuelve a responder.",
+      "Se activa tras confirmar al menos 2 fallos seguidos (timeout > 10s, error de red, error 5xx del servidor de origen o 52x de Cloudflare). Funciona con cualquier proveedor de hosting. Cuando el sitio vuelve a responder, su estado pasa a Operativo y la incidencia queda pendiente en el libro para añadir tu nota final y marcarla como resuelta.",
   },
   {
     key: "status-under_attack",
@@ -115,7 +115,7 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     accent: "var(--signal-mint)",
     summary: "Porcentaje de chequeos exitosos en las últimas 24 horas.",
     details:
-      "Se calcula dividiendo los chequeos HTTP exitosos entre el total de chequeos realizados cada minuto desde Cloudflare Edge. Al correr fuera de Vercel, sigue midiendo incluso si Vercel sufre una caída.",
+      "Se calcula dividiendo los chequeos HTTP exitosos entre el total de chequeos realizados cada minuto desde Cloudflare Edge. Al correr de forma independiente en Edge, monitorea sitios alojados en cualquier proveedor (Cloudflare Pages, Netlify, GitHub Pages, VPS, Render, Vercel, etc.).",
   },
   {
     key: "metric-hdr",
@@ -257,19 +257,19 @@ export const GLOSSARY_ENTRIES: readonly GlossaryEntry[] = [
     shortTag: "Errores de origen",
     group: "perimetro",
     accent: "var(--signal-crimson)",
-    summary: "Indican que Cloudflare está activo, pero falló la comunicación con Vercel.",
+    summary: "Indican que Cloudflare está activo, pero falló la comunicación con el servidor de origen.",
     details:
-      "520 = respuesta inesperada de origen; 521 = origen rechazó conexión; 522 = timeout conectando a Vercel; 524 = Vercel tardó demasiado en responder; 525/526 = error de certificado SSL entre Cloudflare y Vercel.",
+      "520 = respuesta inesperada de origen; 521 = origen rechazó conexión; 522 = timeout conectando al origen; 524 = el origen tardó demasiado en responder; 525/526 = error de certificado SSL entre Cloudflare y el origen.",
   },
   {
     key: "cf-vercel-sync",
-    term: "CF SYNC / VERCEL SYNC",
+    term: "CF SYNC / MONITOR HTTP",
     shortTag: "Conectores de cada dominio",
     group: "perimetro",
     accent: "var(--signal-mint)",
-    summary: "Indica si el dominio tiene vinculado su Zone ID y Project ID.",
+    summary: "Indica los conectores activos para el dominio (Cloudflare WAF, monitor HTTP o Vercel opcional).",
     details:
-      "CF SYNC significa que el sitio tiene cloudflareZoneId en config/sites.config.ts para importar eventos WAF/DDoS cada 5 min. VERCEL READY/ERROR muestra el estado real del último despliegue en Vercel.",
+      "CF SYNC significa que el sitio tiene cloudflareZoneId para importar eventos WAF/DDoS cada 5 min. El monitor HTTP funciona con cualquier proveedor de hosting; si además configuras vercelProjectId opcional, mostrará el estado del último despliegue en Vercel.",
   },
 
   // ==================== TELEMETRÍA ====================

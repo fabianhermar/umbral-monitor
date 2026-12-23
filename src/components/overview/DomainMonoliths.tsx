@@ -176,20 +176,38 @@ export function DomainMonoliths({
                         />
                       );
                     }
-                    const barColor = !point.ok
-                      ? "var(--signal-crimson)"
-                      : point.latencyMs > 2000
-                        ? "var(--signal-ochre)"
-                        : "var(--signal-mint)";
-                    const heightPct = !point.ok
-                      ? 100
-                      : Math.min(100, Math.max(36, Math.round((point.latencyMs / 2500) * 100)));
+                    const barStatus =
+                      point.status ??
+                      (!point.ok
+                        ? "outage"
+                        : point.latencyMs > 2000
+                          ? "degraded"
+                          : "ok");
+                    const barColor =
+                      barStatus === "outage"
+                        ? "var(--signal-crimson)"
+                        : barStatus === "degraded"
+                          ? "var(--signal-ochre)"
+                          : barStatus === "maintenance"
+                            ? "var(--signal-cobalt)"
+                            : "var(--signal-mint)";
+                    const heightPct =
+                      barStatus === "outage"
+                        ? 100
+                        : barStatus === "degraded"
+                          ? Math.max(75, Math.min(100, Math.round((point.latencyMs / 2500) * 100)))
+                          : Math.min(100, Math.max(36, Math.round((point.latencyMs / 2500) * 100)));
+                    const incidentSuffix = point.incidentTitle
+                      ? ` · Incidencia: ${point.incidentTitle}`
+                      : barStatus === "maintenance"
+                        ? " · Mantenimiento"
+                        : "";
                     return (
                       <div
                         key={i}
                         className="flex-1 rounded-[2px] transition-opacity hover:opacity-75"
                         style={{ height: `${heightPct}%`, backgroundColor: barColor }}
-                        title={`${new Date(point.checkedAt).toLocaleTimeString("es-MX")} · HTTP ${point.statusCode ?? "ERR"} · ${point.latencyMs} ms`}
+                        title={`${new Date(point.checkedAt).toLocaleTimeString("es-MX")} · HTTP ${point.statusCode ?? "ERR"} · ${point.latencyMs} ms${incidentSuffix}`}
                       />
                     );
                   })}
@@ -259,22 +277,25 @@ export function DomainMonoliths({
                         site.hasCloudflareZone ? "bg-accent" : "bg-ink-3/50"
                       )}
                     />
-                    CF {site.hasCloudflareZone ? "Sync" : "Local"}
+                    CF {site.hasCloudflareZone ? "Sync" : "Edge"}
                   </span>
                   <span>·</span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span
-                      className={cx(
-                        "h-1.5 w-1.5 rounded-full",
-                        site.lastVercelState === "ERROR"
-                          ? "bg-crit"
-                          : site.hasVercelProject
-                            ? "bg-ok"
-                            : "bg-ink-3/50"
-                      )}
-                    />
-                    Vercel {site.lastVercelState ?? (site.hasVercelProject ? "Sync" : "Sin ID")}
-                  </span>
+                  {site.hasVercelProject ? (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className={cx(
+                          "h-1.5 w-1.5 rounded-full",
+                          site.lastVercelState === "ERROR" ? "bg-crit" : "bg-ok"
+                        )}
+                      />
+                      Vercel {site.lastVercelState ?? "Sync"}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                      {site.provider || "HTTP Monitor"}
+                    </span>
+                  )}
                   <InfoTip glossaryKey="cf-vercel-sync" align="right" />
                 </div>
               </div>

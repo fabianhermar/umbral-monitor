@@ -49,6 +49,8 @@ export interface SiteConfig {
   readonly cloudflareZoneId?: string;
   readonly vercelProjectId?: string;
   readonly vercelTeamId?: string;
+  /** Proveedor de hosting opcional (ej. "Cloudflare Pages", "Netlify", "VPS", "Vercel"). */
+  readonly provider?: string;
   readonly checkSecurityHeaders?: boolean;
   readonly attackAlertThreshold5m: number;
   /** Mostrar en el panel público de estado (`status.dominio.com`). Por defecto `true`. */
