@@ -26,11 +26,14 @@ export type MaintenanceStatus = "scheduled" | "in_progress" | "completed";
 
 export interface PublicDailyBar {
   date: string;
-  status: "operational" | "degraded" | "outage" | "no_data";
+  status: "operational" | "degraded" | "outage" | "maintenance" | "no_data";
   uptimePct: number | null;
   totalChecks: number;
   failedChecks: number;
   avgLatencyMs: number | null;
+  incidentsCount?: number;
+  incidentSummary?: string | null;
+  incidentDetails?: string[];
 }
 
 export interface PublicServiceComponent {

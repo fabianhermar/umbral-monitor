@@ -452,20 +452,61 @@ export function buildDemoOverview() {
     else if (hasAttack) status = "under_attack";
     else if (hasLatency) status = "degraded";
 
+    const siteAllIncidents = demoIncidents.filter((i) => i.site_id === site.id);
+    const rawMute = demoMutedSites.get(site.id) ?? null;
+    const mutedUntil = rawMute && new Date(rawMute).getTime() > Date.now() ? rawMute : null;
+    const nowMs = Date.now();
+    const severityOrder: Record<IncidentSeverity, number> = {
+      low: 1,
+      medium: 2,
+      high: 3,
+      critical: 4,
+    };
+
     const recentBars = Array.from({ length: 24 }).map((_, i) => {
       const wave = Math.round(Math.sin((i + idx * 3) * 0.65) * 35);
       const isLastFail = hasDown && i >= 22;
+      const checkedAt = minutesAgo((24 - i) * 5);
+      const checkMs = Date.parse(checkedAt);
+
+      let matchedInc: DemoIncident | null = null;
+      for (const inc of siteAllIncidents) {
+        const startMs = Date.parse(inc.started_at);
+        const endMs = inc.resolved_at ? Date.parse(inc.resolved_at) : nowMs;
+        if (checkMs >= startMs - 150_000 && checkMs <= endMs + 150_000) {
+          if (!matchedInc || severityOrder[inc.severity] > severityOrder[matchedInc.severity]) {
+            matchedInc = inc;
+          }
+        }
+      }
+
+      const latencyMs = isLastFail ? 10000 : Math.max(70, site.baseLatencyMs + wave);
+      let barStatus: "ok" | "degraded" | "outage" | "maintenance" = "ok";
+      if (isLastFail) {
+        barStatus = "outage";
+      } else if (
+        matchedInc &&
+        (matchedInc.severity === "critical" || matchedInc.severity === "high")
+      ) {
+        barStatus = "outage";
+      } else if (latencyMs > 2000 || matchedInc !== null) {
+        barStatus = "degraded";
+      } else if (mutedUntil) {
+        barStatus = "maintenance";
+      }
+
       return {
-        checkedAt: minutesAgo((24 - i) * 5),
+        checkedAt,
         ok: !isLastFail,
-        latencyMs: isLastFail ? 10000 : Math.max(70, site.baseLatencyMs + wave),
+        latencyMs,
         statusCode: isLastFail ? 522 : 200,
+        status: barStatus,
+        incidentTitle: matchedInc?.title ?? null,
+        incidentSeverity: matchedInc?.severity ?? null,
       };
     });
 
     const secEventsCount = demoSecurityEvents.filter((e) => e.site_id === site.id).length;
-    const rawMute = demoMutedSites.get(site.id) ?? null;
-    const mutedUntil = rawMute && new Date(rawMute).getTime() > Date.now() ? rawMute : null;
 
     return {
       id: site.id,

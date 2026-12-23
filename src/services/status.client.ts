@@ -67,7 +67,11 @@ async function adminStatusRequest<T>(path: string, init: RequestInit): Promise<T
   if (apiKey) {
     headers.set("X-Dashboard-Key", apiKey);
   }
-  const res = await fetch(`/api/dashboard${path}`, { ...init, headers });
+  const res = await fetch(`/api/dashboard${path}`, {
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
   const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
   if (!res.ok) {
     throw new Error(data.error ?? `Error HTTP ${res.status}`);

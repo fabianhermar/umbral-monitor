@@ -64,6 +64,7 @@ export interface SafeDowntimeIncidentRow {
   started_at: string;
   last_seen_at: string;
   resolved_at: string | null;
+  metadata_json?: string;
 }
 
 function isMissingTableError(err: unknown): boolean {
@@ -202,9 +203,9 @@ export async function listPublicAutoDowntimeIncidents(
 ): Promise<SafeDowntimeIncidentRow[]> {
   const res = await db
     .prepare(
-      `SELECT id, site_id, severity, status, title, started_at, last_seen_at, resolved_at
+      `SELECT id, site_id, severity, status, title, started_at, last_seen_at, resolved_at, metadata_json
        FROM incidents
-       WHERE category = 'downtime'
+       WHERE (category = 'downtime' OR fingerprint LIKE 'downtime:%')
          AND (status IN ('open', 'investigating') OR started_at >= ?)
        ORDER BY CASE status WHEN 'open' THEN 1 WHEN 'investigating' THEN 2 ELSE 3 END,
                 started_at DESC

@@ -32,10 +32,24 @@ import {
 } from "../repositories/uptime.repo";
 import { getConfiguredSites } from "../security/allowlist";
 import {
+  markIncidentRecoveredPendingClosure,
   resolveIncidentByFingerprint,
   upsertIncident,
 } from "../services/incidents.service";
+import { invalidatePublicStatusCache } from "../routes/status.routes";
 import type { Env, SiteOperationalStatus } from "../types";
+
+const DEFAULT_REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+
+function isExpectedHttpStatus(
+  statusCode: number,
+  expectedStatus?: readonly number[]
+): boolean {
+  if (expectedStatus && expectedStatus.length > 0) {
+    return expectedStatus.includes(statusCode);
+  }
+  return (statusCode >= 200 && statusCode < 300) || DEFAULT_REDIRECT_STATUSES.has(statusCode);
+}
 
 interface HeaderAuditResult {
   score: number;
@@ -82,7 +96,7 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
       throw new Error("La URL de monitoreo debe usar HTTPS obligatoriamente.");
     }
 
-    const response = await fetch(site.checkUrl, {
+    const fetchInit: RequestInit & { cf?: Record<string, unknown> } = {
       method: "GET",
       redirect: "follow",
       headers: {
@@ -90,21 +104,24 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
           "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
         Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "es-MX,es;q=0.9,en;q=0.8",
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
       },
+      cf: { cacheTtl: 0, cacheEverything: false },
       signal: AbortSignal.timeout(SECURITY_LIMITS.UPTIME_TIMEOUT_MS),
-    });
+    };
+    const response = await fetch(site.checkUrl, fetchInit);
 
     statusCode = response.status;
     cfRay = response.headers.get("cf-ray");
-    const expected = site.expectedStatus ?? [200, 204, 301, 302, 307, 308];
     const downgradedToHttp = Boolean(response.url && response.url.startsWith("http://"));
-    ok = expected.includes(response.status) && !downgradedToHttp;
+    ok = isExpectedHttpStatus(response.status, site.expectedStatus) && !downgradedToHttp;
 
     if (!ok) {
       if (downgradedToHttp) {
         errorMessage = "Redirección insegura detectada hacia HTTP sin cifrar";
       } else if (CF_ORIGIN_ERROR_CODES.has(response.status)) {
-        errorMessage = `Error de origen Cloudflare (${response.status}) al conectar con Vercel`;
+        errorMessage = `Error de origen Cloudflare (${response.status}) al conectar con el servidor de origen`;
       } else if (response.status >= 500) {
         errorMessage = `Error interno del servidor (${response.status})`;
       } else if (response.status === 403 || response.status === 429) {
@@ -173,15 +190,23 @@ async function checkSingleSite(env: Env, site: SiteConfig) {
         latencyMs,
         consecutiveFailures: nextFailures,
         cfRay,
+        autoRecoveredAt: null,
+        pendingResolutionNote: false,
       },
     });
+    invalidatePublicStatusCache();
   } else if (ok) {
-    await resolveIncidentByFingerprint(
+    // Mantiene la incidencia visible en el libro de incidencias privado para que el
+    // administrador pueda dejar la nota final de resolución antes de marcarla como resuelta.
+    const transitioned = await markIncidentRecoveredPendingClosure(
       env,
       site.id,
       downtimeFp,
       `Respondió HTTP ${statusCode} en ${latencyMs} ms.`
     );
+    if (transitioned || state?.last_status === "down" || state?.last_status === "degraded") {
+      invalidatePublicStatusCache();
+    }
   }
 
   // 2. Latencia elevada
@@ -260,21 +285,26 @@ async function checkComponentEndpoint(
   let cfRay: string | null = null;
 
   try {
-    const response = await fetch(component.checkUrl, {
+    const compFetchInit: RequestInit & { cf?: Record<string, unknown> } = {
       method: "GET",
       redirect: "follow",
       headers: {
         "User-Agent": "UMBRAL-Status-Monitor/2.0",
         Accept: "application/json, text/html, */*;q=0.8",
+        "Cache-Control": "no-cache",
+        Pragma: "no-cache",
       },
+      cf: { cacheTtl: 0, cacheEverything: false },
       signal: AbortSignal.timeout(SECURITY_LIMITS.UPTIME_TIMEOUT_MS),
-    });
+    };
+    const response = await fetch(component.checkUrl, compFetchInit);
 
     statusCode = response.status;
     cfRay = response.headers.get("cf-ray");
-    const expected = component.expectedStatus ?? site.expectedStatus ?? [200, 204, 301, 302, 307, 308];
     const downgradedToHttp = Boolean(response.url && response.url.startsWith("http://"));
-    ok = expected.includes(response.status) && !downgradedToHttp;
+    ok =
+      isExpectedHttpStatus(response.status, component.expectedStatus ?? site.expectedStatus) &&
+      !downgradedToHttp;
     if (!ok) {
       errorMessage = downgradedToHttp
         ? "Redirección insegura hacia HTTP"

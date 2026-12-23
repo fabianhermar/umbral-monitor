@@ -22,6 +22,7 @@
  */
 
 import type { SiteComponentKind } from "../../config/sites.config";
+import { listIncidentNotesByIncidentIds } from "../repositories/notes.repo";
 import {
   getDailyUptimeAggregates,
   getHourlyLatencySeries,
@@ -45,11 +46,14 @@ import type {
 
 export interface PublicDailyBar {
   date: string;
-  status: "operational" | "degraded" | "outage" | "no_data";
+  status: "operational" | "degraded" | "outage" | "maintenance" | "no_data";
   uptimePct: number | null;
   totalChecks: number;
   failedChecks: number;
   avgLatencyMs: number | null;
+  incidentsCount?: number;
+  incidentSummary?: string | null;
+  incidentDetails?: string[];
 }
 
 export interface PublicServiceComponent {
@@ -200,9 +204,61 @@ function generateLastNDays(days: number, nowMs: number): string[] {
   return out;
 }
 
+const BAR_SEVERITY_RANK: Record<PublicDailyBar["status"], number> = {
+  no_data: 0,
+  operational: 1,
+  maintenance: 2,
+  degraded: 3,
+  outage: 4,
+};
+
+function worstBarStatus(
+  a: PublicDailyBar["status"],
+  b: PublicDailyBar["status"]
+): PublicDailyBar["status"] {
+  return BAR_SEVERITY_RANK[b] > BAR_SEVERITY_RANK[a] ? b : a;
+}
+
+interface DayEventSummary {
+  status: PublicDailyBar["status"];
+  count: number;
+  summary: string | null;
+  details: string[];
+}
+
+function expandIsoRangeToUtcDays(
+  startIso: string,
+  endIso: string,
+  minDay: string,
+  maxDay: string
+): string[] {
+  const startMs = Date.parse(startIso);
+  const endMs = Date.parse(endIso);
+  if (!Number.isFinite(startMs)) return [];
+  const effectiveEndMs = Number.isFinite(endMs) && endMs >= startMs ? endMs : startMs;
+
+  const startDay = new Date(startMs).toISOString().slice(0, 10);
+  const endDay = new Date(effectiveEndMs).toISOString().slice(0, 10);
+  const clampedStart = startDay < minDay ? minDay : startDay;
+  const clampedEnd = endDay > maxDay ? maxDay : endDay;
+  if (clampedStart > clampedEnd) return [];
+
+  const days: string[] = [];
+  let cursor = Date.parse(`${clampedStart}T00:00:00.000Z`);
+  const endCursor = Date.parse(`${clampedEnd}T00:00:00.000Z`);
+  let guard = 0;
+  while (cursor <= endCursor && guard < 95) {
+    days.push(new Date(cursor).toISOString().slice(0, 10));
+    cursor += 86_400_000;
+    guard += 1;
+  }
+  return days;
+}
+
 function buildDailyHistoryFromAggregates(
   dayList: string[],
-  aggregates: Map<string, DailyUptimeAggregateRow>
+  aggregates: Map<string, DailyUptimeAggregateRow>,
+  dayEvents?: Map<string, DayEventSummary>
 ): {
   bars: PublicDailyBar[];
   uptime90d: number | null;
@@ -216,14 +272,19 @@ function buildDailyHistoryFromAggregates(
 
   const bars: PublicDailyBar[] = dayList.map((day, idx) => {
     const row = aggregates.get(day);
+    const ev = dayEvents?.get(day);
+
     if (!row || row.total_checks === 0) {
       return {
         date: day,
-        status: "no_data",
+        status: ev ? ev.status : "no_data",
         uptimePct: null,
         totalChecks: 0,
         failedChecks: 0,
         avgLatencyMs: null,
+        incidentsCount: ev?.count ?? 0,
+        incidentSummary: ev?.summary ?? null,
+        incidentDetails: ev?.details ?? [],
       };
     }
 
@@ -238,7 +299,11 @@ function buildDailyHistoryFromAggregates(
     const pct = Number(((row.ok_checks / row.total_checks) * 100).toFixed(2));
     let status: PublicDailyBar["status"] = "operational";
     if (pct < 95) status = "outage";
-    else if (pct < 99.5) status = "degraded";
+    else if (pct < 99.5 || failed >= 2) status = "degraded";
+
+    if (ev) {
+      status = worstBarStatus(status, ev.status);
+    }
 
     return {
       date: day,
@@ -247,6 +312,9 @@ function buildDailyHistoryFromAggregates(
       totalChecks: row.total_checks,
       failedChecks: failed,
       avgLatencyMs: row.avg_latency_ms,
+      incidentsCount: ev?.count ?? 0,
+      incidentSummary: ev?.summary ?? null,
+      incidentDetails: ev?.details ?? [],
     };
   });
 
@@ -323,10 +391,16 @@ export async function buildPublicStatusSummary(
     listScheduledMaintenances(env.DB, since30d, 20),
   ]);
 
-  const manualUpdates = await listPublicIncidentUpdatesByIds(
-    env.DB,
-    manualIncidents.map((i) => i.id)
-  );
+  const [manualUpdates, autoIncidentNotes] = await Promise.all([
+    listPublicIncidentUpdatesByIds(
+      env.DB,
+      manualIncidents.map((i) => i.id)
+    ),
+    listIncidentNotesByIncidentIds(
+      env.DB,
+      autoDowntimes.map((a) => a.id)
+    ),
+  ]);
   const updatesByIncident = new Map<string, PublicIncidentTimelineItem[]>();
   for (const upd of manualUpdates) {
     const list = updatesByIncident.get(upd.incident_id) ?? [];
@@ -337,6 +411,17 @@ export async function buildPublicStatusSummary(
       createdAt: upd.created_at,
     });
     updatesByIncident.set(upd.incident_id, list);
+  }
+  const notesByAutoIncident = new Map<string, Array<{ id: string; content: string; createdAt: string }>>();
+  for (const note of autoIncidentNotes) {
+    const list = notesByAutoIncident.get(note.incident_id) ?? [];
+    // Nunca exponer `author` (correo del administrador) en la respuesta pública
+    list.push({
+      id: note.id,
+      content: note.content,
+      createdAt: note.created_at,
+    });
+    notesByAutoIncident.set(note.incident_id, list);
   }
 
   const runtimeMap = new Map(runtimeRows.map((r) => [r.site_id, r]));
@@ -371,6 +456,154 @@ export async function buildPublicStatusSummary(
   }
 
   const dayList = generateLastNDays(90, nowMs);
+  const minDay = dayList[0];
+  const maxDay = dayList[dayList.length - 1];
+
+  // Correlacionar incidencias (manuales y automáticas) y mantenimientos con las barras diarias
+  const dayEventsByTarget = new Map<string, Map<string, DayEventSummary>>();
+  const activeIncidentStatusByTarget = new Map<string, PublicComponentStatus>();
+
+  const recordDayEvent = (
+    targetKey: string,
+    day: string,
+    status: PublicDailyBar["status"],
+    summary: string,
+    countAsIncident: boolean
+  ) => {
+    let byDay = dayEventsByTarget.get(targetKey);
+    if (!byDay) {
+      byDay = new Map();
+      dayEventsByTarget.set(targetKey, byDay);
+    }
+    const prev = byDay.get(day);
+    if (!prev) {
+      byDay.set(day, {
+        status,
+        count: countAsIncident ? 1 : 0,
+        summary,
+        details: [summary],
+      });
+      return;
+    }
+    const nextStatus = worstBarStatus(prev.status, status);
+    const details = prev.details.includes(summary)
+      ? prev.details
+      : [...prev.details, summary].slice(0, 3);
+    byDay.set(day, {
+      status: nextStatus,
+      count: prev.count + (countAsIncident ? 1 : 0),
+      summary:
+        BAR_SEVERITY_RANK[status] >= BAR_SEVERITY_RANK[prev.status]
+          ? summary
+          : prev.summary,
+      details,
+    });
+  };
+
+  for (const inc of manualIncidents) {
+    const affectedIds = parseJsonStringArray(inc.affected_components_json);
+    const targets = affectedIds.length > 0 ? affectedIds : ["*"];
+    const barStatus: PublicDailyBar["status"] =
+      inc.impact === "critical" || inc.impact === "major" ? "outage" : "degraded";
+    const days = expandIsoRangeToUtcDays(
+      inc.started_at,
+      inc.resolved_at ?? nowIso,
+      minDay,
+      maxDay
+    );
+    for (const target of targets) {
+      for (const day of days) {
+        recordDayEvent(target, day, barStatus, inc.title, true);
+      }
+      if (inc.status !== "resolved") {
+        const compStatus: PublicComponentStatus =
+          inc.impact === "critical"
+            ? "major_outage"
+            : inc.impact === "major"
+              ? "partial_outage"
+              : "degraded_performance";
+        const prev = activeIncidentStatusByTarget.get(target) ?? "operational";
+        activeIncidentStatusByTarget.set(target, worstStatus(prev, compStatus));
+      }
+    }
+  }
+
+  const siteDisplayNameMap = new Map(publicSites.map((s) => [s.id, s.name]));
+  for (const auto of autoDowntimes) {
+    const barStatus: PublicDailyBar["status"] =
+      auto.severity === "critical" || auto.severity === "high" ? "outage" : "degraded";
+    const siteName = siteDisplayNameMap.get(auto.site_id) ?? auto.site_id;
+    const label = sanitizeAutoIncidentTitle(auto.title, siteName);
+    let autoEndIso = auto.resolved_at ?? nowIso;
+    if (!auto.resolved_at && auto.metadata_json) {
+      try {
+        const parsed = JSON.parse(auto.metadata_json) as Record<string, unknown>;
+        if (typeof parsed.autoRecoveredAt === "string" && parsed.autoRecoveredAt.length > 0) {
+          autoEndIso = parsed.autoRecoveredAt;
+        }
+      } catch {
+        // usar nowIso
+      }
+    }
+    const days = expandIsoRangeToUtcDays(
+      auto.started_at,
+      autoEndIso,
+      minDay,
+      maxDay
+    );
+    for (const day of days) {
+      recordDayEvent(auto.site_id, day, barStatus, label, true);
+    }
+  }
+
+  for (const m of maintenancesRows) {
+    const affectedIds = parseJsonStringArray(m.affected_components_json);
+    const targets = affectedIds.length > 0 ? affectedIds : ["*"];
+    // Solo marcar días ya transcurridos o activos hoy (no colorear días futuros)
+    if (Date.parse(m.scheduled_for) > nowMs && m.status === "scheduled") continue;
+    const days = expandIsoRangeToUtcDays(m.scheduled_for, m.scheduled_until, minDay, maxDay);
+    for (const target of targets) {
+      for (const day of days) {
+        recordDayEvent(target, day, "maintenance", m.title, false);
+      }
+    }
+  }
+
+  const mergeDayEventsForComponent = (compId: string, siteId: string) => {
+    const merged = new Map<string, DayEventSummary>();
+    const sources = [
+      dayEventsByTarget.get("*"),
+      dayEventsByTarget.get(siteId),
+      compId !== siteId ? dayEventsByTarget.get(compId) : undefined,
+    ];
+    for (const src of sources) {
+      if (!src) continue;
+      for (const [day, ev] of src.entries()) {
+        const prev = merged.get(day);
+        if (!prev) {
+          merged.set(day, { ...ev, details: [...ev.details] });
+        } else {
+          const combinedDetails = [...prev.details];
+          for (const d of ev.details) {
+            if (!combinedDetails.includes(d) && combinedDetails.length < 3) {
+              combinedDetails.push(d);
+            }
+          }
+          merged.set(day, {
+            status: worstBarStatus(prev.status, ev.status),
+            count: prev.count + ev.count,
+            summary:
+              BAR_SEVERITY_RANK[ev.status] >= BAR_SEVERITY_RANK[prev.status]
+                ? ev.summary
+                : prev.summary,
+            details: combinedDetails,
+          });
+        }
+      }
+    }
+    return merged;
+  };
+
   const allComponents: PublicServiceComponent[] = [];
   const componentNameMap = new Map<string, string>();
 
@@ -394,7 +627,12 @@ export async function buildPublicStatusSummary(
     const avgLatencyMs = agg24h?.avg_latency_ms ?? null;
 
     const aggMap = dailyByKey.get(params.metricKey) ?? dailyByKey.get(params.siteId) ?? new Map();
-    const { bars, uptime90d, uptime30d } = buildDailyHistoryFromAggregates(dayList, aggMap);
+    const dayEvents = mergeDayEventsForComponent(params.id, params.siteId);
+    const { bars, uptime90d, uptime30d } = buildDailyHistoryFromAggregates(
+      dayList,
+      aggMap,
+      dayEvents
+    );
 
     const isMutedMaintenance = Boolean(
       runtime?.muted_until && new Date(runtime.muted_until).getTime() > nowMs
@@ -404,7 +642,14 @@ export async function buildPublicStatusSummary(
       activeMaintenanceComponentIds.has(params.id) ||
       activeMaintenanceComponentIds.has(params.siteId);
 
-    const status = mapRuntimeToPublicStatus(runtime?.last_status, isInMaintenance);
+    let status = mapRuntimeToPublicStatus(runtime?.last_status, isInMaintenance);
+    const manualActiveStatus =
+      activeIncidentStatusByTarget.get(params.id) ??
+      activeIncidentStatusByTarget.get(params.siteId) ??
+      activeIncidentStatusByTarget.get("*");
+    if (manualActiveStatus) {
+      status = worstStatus(status, manualActiveStatus);
+    }
 
     componentNameMap.set(params.id, params.name);
     allComponents.push({
@@ -513,12 +758,26 @@ export async function buildPublicStatusSummary(
   for (const auto of autoDowntimes) {
     if (!publicSiteIds.has(auto.site_id)) continue;
     const siteName = componentNameMap.get(auto.site_id) ?? auto.site_id;
+    let autoRecoveredAt: string | null = null;
+    if (auto.metadata_json) {
+      try {
+        const parsed = JSON.parse(auto.metadata_json) as Record<string, unknown>;
+        if (typeof parsed.autoRecoveredAt === "string" && parsed.autoRecoveredAt.length > 0) {
+          autoRecoveredAt = parsed.autoRecoveredAt;
+        }
+      } catch {
+        autoRecoveredAt = null;
+      }
+    }
+
     const mappedStatus: PublicIncidentStatus =
       auto.status === "resolved"
         ? "resolved"
-        : auto.status === "investigating"
-          ? "investigating"
-          : "identified";
+        : autoRecoveredAt
+          ? "monitoring"
+          : auto.status === "investigating"
+            ? "investigating"
+            : "identified";
     const mappedImpact: PublicIncidentImpact =
       auto.severity === "critical"
         ? "critical"
@@ -526,8 +785,48 @@ export async function buildPublicStatusSummary(
           ? "major"
           : "minor";
 
+    const adminNotes = notesByAutoIncident.get(auto.id) ?? [];
     const updates: PublicIncidentTimelineItem[] = [];
-    if (auto.resolved_at) {
+
+    // 1. Detección inicial automatizada
+    updates.push({
+      id: `${auto.id}_init`,
+      status: "identified",
+      message: `Nuestro sistema de monitoreo detectó una anomalía de disponibilidad o respuesta en ${siteName}.`,
+      createdAt: auto.started_at,
+    });
+
+    // 2. Recuperación técnica automática (si aplica)
+    if (autoRecoveredAt && auto.status !== "resolved") {
+      updates.push({
+        id: `${auto.id}_mon`,
+        status: "monitoring",
+        message: `El monitoreo automatizado confirmó que ${siteName} volvió a responder normalmente. Monitoreando estabilidad.`,
+        createdAt: autoRecoveredAt,
+      });
+    }
+
+    // 3. Notas de investigación escritas por el equipo (se conservan durante y después de resolver)
+    const recoveredMs = autoRecoveredAt ? Date.parse(autoRecoveredAt) : NaN;
+    adminNotes.forEach((note, idx) => {
+      const isLastNote = idx === adminNotes.length - 1;
+      const noteMs = Date.parse(note.createdAt);
+      let noteStatus: PublicIncidentStatus = "investigating";
+      if (auto.status === "resolved" && isLastNote) {
+        noteStatus = "resolved";
+      } else if (Number.isFinite(recoveredMs) && Number.isFinite(noteMs) && noteMs >= recoveredMs) {
+        noteStatus = "monitoring";
+      }
+      updates.push({
+        id: note.id,
+        status: noteStatus,
+        message: note.content,
+        createdAt: note.createdAt,
+      });
+    });
+
+    // 4. Cierre automatizado si se resolvió sin notas escritas por el equipo
+    if (auto.status === "resolved" && auto.resolved_at && adminNotes.length === 0) {
       updates.push({
         id: `${auto.id}_res`,
         status: "resolved",
@@ -535,13 +834,11 @@ export async function buildPublicStatusSummary(
         createdAt: auto.resolved_at,
       });
     }
-    updates.push({
-      id: `${auto.id}_init`,
-      status: mappedStatus === "resolved" ? "identified" : mappedStatus,
-      message: `Nuestro sistema de monitoreo detectó una anomalía de disponibilidad o respuesta en ${siteName}.`,
-      createdAt: auto.started_at,
-    });
 
+    // Orden cronológico inverso (más reciente primero)
+    updates.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+
+    const effectiveEnd = auto.resolved_at ?? autoRecoveredAt;
     combinedIncidents.push({
       id: auto.id,
       title: sanitizeAutoIncidentTitle(auto.title, siteName),
@@ -550,9 +847,9 @@ export async function buildPublicStatusSummary(
       source: "automated",
       affectedComponents: [{ id: auto.site_id, name: siteName }],
       startedAt: auto.started_at,
-      updatedAt: auto.resolved_at ?? auto.last_seen_at,
+      updatedAt: updates[0]?.createdAt ?? auto.resolved_at ?? auto.last_seen_at,
       resolvedAt: auto.resolved_at,
-      durationMinutes: durationInMinutes(auto.started_at, auto.resolved_at),
+      durationMinutes: durationInMinutes(auto.started_at, effectiveEnd),
       updates,
     });
   }
@@ -577,12 +874,13 @@ export async function buildPublicStatusSummary(
     scheduledUntil: m.scheduled_until,
   }));
 
-  // Calcular estado global
+  // Calcular estado global (incidencias en estado "monitoring" tras recuperación no marcan caída mayor)
   let overallStatus: PublicComponentStatus = "operational";
   for (const comp of allComponents) {
     overallStatus = worstStatus(overallStatus, comp.status);
   }
   for (const inc of activeIncidents) {
+    if (inc.status === "monitoring") continue;
     if (inc.impact === "critical") overallStatus = worstStatus(overallStatus, "major_outage");
     else if (inc.impact === "major") overallStatus = worstStatus(overallStatus, "partial_outage");
     else if (inc.impact === "minor")

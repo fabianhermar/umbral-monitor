@@ -60,7 +60,7 @@ export const SEVERITY_META: Record<IncidentSeverity, LabelTone> = {
 
 export const INCIDENT_STATUS_META: Record<IncidentStatus, LabelTone> = {
   open: { label: "Abierta", tone: "crit" },
-  investigating: { label: "Investigando", tone: "warn" },
+  investigating: { label: "Investigando", tone: "info" },
   resolved: { label: "Resuelta", tone: "ok" },
 };
 

@@ -118,7 +118,7 @@ const STATUS_STYLE: Record<
 };
 
 const INCIDENT_STATUS_TONE: Record<PublicIncidentStatus, "ok" | "warn" | "crit" | "info"> = {
-  investigating: "crit",
+  investigating: "info",
   identified: "warn",
   monitoring: "info",
   resolved: "ok",
@@ -219,11 +219,9 @@ function IncidentCard({ incident, lang }: { incident: PublicIncidentView; lang: 
                   "absolute -left-[21px] top-1.5 h-2 w-2 rounded-full",
                   upd.status === "resolved"
                     ? "bg-ok"
-                    : upd.status === "monitoring"
+                    : upd.status === "monitoring" || upd.status === "investigating"
                       ? "bg-info"
-                      : upd.status === "identified"
-                        ? "bg-warn"
-                        : "bg-crit"
+                      : "bg-warn"
                 )}
               />
               <div className="flex flex-wrap items-center gap-2">

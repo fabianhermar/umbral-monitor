@@ -84,6 +84,7 @@ export interface StatusDictionary {
     noData: string;
     statusLabels: Record<PublicDailyBar["status"], string>;
     failedChecks: (failed: number, total: number) => string;
+    incidentsOnDay: (count: number) => string;
     daysAgo90: string;
     daysAgo60: string;
     daysAgo30: string;
@@ -196,9 +197,11 @@ export const STATUS_I18N: Record<StatusLang, StatusDictionary> = {
         operational: "Operativo",
         degraded: "Rendimiento degradado",
         outage: "Interrupción detectada",
+        maintenance: "Mantenimiento programado",
         no_data: "Sin registros",
       },
       failedChecks: (f, t) => `${f} chequeo(s) fallido(s) de ${t}`,
+      incidentsOnDay: (n) => `${n} incidencia${n === 1 ? "" : "s"} registrada${n === 1 ? "" : "s"}`,
       daysAgo90: "Hace 90 días",
       daysAgo60: "Hace 60 días",
       daysAgo30: "Hace 30 días",
@@ -310,9 +313,11 @@ export const STATUS_I18N: Record<StatusLang, StatusDictionary> = {
         operational: "Operational",
         degraded: "Degraded performance",
         outage: "Outage detected",
+        maintenance: "Scheduled maintenance",
         no_data: "No records",
       },
       failedChecks: (f, t) => `${f} failed check(s) out of ${t}`,
+      incidentsOnDay: (n) => `${n} incident${n === 1 ? "" : "s"} recorded`,
       daysAgo90: "90 days ago",
       daysAgo60: "60 days ago",
       daysAgo30: "30 days ago",
