@@ -34,6 +34,8 @@ import { checkManualScanCooldown, checkRateLimit } from "../middlewares/rate-lim
 import { getAudienceAnalytics } from "../repositories/analytics.repo";
 import {
   bulkUpdateIncidentStatus,
+  getIncidentById,
+  getIncidentsByIds,
   listIncidentsFiltered,
   updateIncidentStatusById,
 } from "../repositories/incidents.repo";
@@ -48,9 +50,18 @@ import {
 import { listUptimeSeries, setSiteMutedUntil } from "../repositories/uptime.repo";
 import { getSpeedInsights } from "../repositories/vitals.repo";
 import { getAllowedSite } from "../security/allowlist";
+import { timingSafeEqualStrings } from "../security/crypto";
+import {
+  buildClearSessionCookieHeader,
+  buildSessionSetCookieHeader,
+  createSessionToken,
+  EPHEMERAL_SESSION_TTL_SEC,
+  MAX_SESSION_TTL_SEC,
+} from "../security/session";
 import { sendTestAlertNotification } from "../services/alerts.service";
 import { buildDashboardOverview } from "../services/dashboard.service";
 import { runSiteDeepDiagnostics } from "../services/diagnostics.service";
+import { reconcileSiteRuntimeAfterIncidentResolution } from "../services/incidents.service";
 import { invalidatePublicStatusCache } from "./status.routes";
 import type {
   AuthContext,
@@ -66,6 +77,69 @@ export const dashboardRoutes = new Hono<{
   Bindings: Env;
   Variables: { auth: AuthContext };
 }>();
+
+// Rutas públicas de autenticación por cookie de sesión firmada (HttpOnly, máx. 7 días)
+dashboardRoutes.post("/auth/login", async (c) => {
+  const configuredApiKey = c.env.DASHBOARD_API_KEY?.trim();
+  if (!configuredApiKey) {
+    if (c.env.ENVIRONMENT === "development") {
+      return c.json({ ok: true, user: "local-dev", expiresAt: null });
+    }
+    return c.json({ error: "Autenticación por clave no configurada en este entorno." }, 503);
+  }
+
+  const clientIp = c.req.header("cf-connecting-ip") ?? "local";
+  const body = (await c.req.json().catch(() => null)) as {
+    apiKey?: unknown;
+    remember?: unknown;
+  } | null;
+
+  const provided = typeof body?.apiKey === "string" ? body.apiKey.trim() : "";
+  const remember = body?.remember !== false;
+
+  const isValid = provided.length > 0 && (await timingSafeEqualStrings(provided, configuredApiKey));
+  if (!isValid) {
+    const rl = checkRateLimit(
+      `auth-fail:${clientIp}`,
+      SECURITY_LIMITS.AUTH_MAX_FAILURES_PER_MIN,
+      60_000
+    );
+    if (!rl.allowed) {
+      c.header("Retry-After", String(rl.retryAfterSec));
+      return c.json(
+        { error: "Demasiados intentos fallidos. Espera un minuto antes de reintentar." },
+        429
+      );
+    }
+    return c.json({ error: "Clave de acceso incorrecta." }, 401);
+  }
+
+  const user = c.env.DASHBOARD_ADMIN_EMAIL?.trim() || "admin";
+  const ttlSec = remember ? MAX_SESSION_TTL_SEC : EPHEMERAL_SESSION_TTL_SEC;
+  const { token, expiresAt } = await createSessionToken(configuredApiKey, user, ttlSec);
+  const isSecure = new URL(c.req.url).protocol === "https:";
+
+  c.header(
+    "Set-Cookie",
+    buildSessionSetCookieHeader(token, {
+      persistentMaxAgeSec: remember ? MAX_SESSION_TTL_SEC : undefined,
+      isSecure,
+    })
+  );
+
+  return c.json({
+    ok: true,
+    user,
+    remember,
+    expiresAt,
+  });
+});
+
+dashboardRoutes.post("/auth/logout", (c) => {
+  const isSecure = new URL(c.req.url).protocol === "https:";
+  c.header("Set-Cookie", buildClearSessionCookieHeader(isSecure));
+  return c.json({ ok: true });
+});
 
 dashboardRoutes.use("*", requireDashboardAuth);
 
@@ -121,6 +195,7 @@ dashboardRoutes.patch("/incidents/:id", async (c) => {
     return c.json({ error: "Estado inválido. Usa open, investigating o resolved." }, 400);
   }
 
+  const existing = await getIncidentById(c.env.DB, id);
   const now = new Date().toISOString();
   const resolvedAt = body.status === "resolved" ? now : null;
   const updated = await updateIncidentStatusById(c.env.DB, id, body.status, resolvedAt);
@@ -128,6 +203,11 @@ dashboardRoutes.patch("/incidents/:id", async (c) => {
   if (!updated) {
     return c.json({ error: "Incidencia no encontrada." }, 404);
   }
+
+  if (body.status === "resolved" && existing) {
+    await reconcileSiteRuntimeAfterIncidentResolution(c.env.DB, [existing.site_id]);
+  }
+  invalidatePublicStatusCache();
 
   return c.json({ ok: true, id, status: body.status, resolved_at: resolvedAt });
 });
@@ -150,8 +230,16 @@ dashboardRoutes.post("/incidents/bulk-status", async (c) => {
     return c.json({ error: "No se recibieron IDs de incidencia válidos." }, 400);
   }
 
+  const affectedRows = body.status === "resolved" ? await getIncidentsByIds(c.env.DB, validIds) : [];
   const resolvedAt = body.status === "resolved" ? new Date().toISOString() : null;
   const updatedCount = await bulkUpdateIncidentStatus(c.env.DB, validIds, body.status, resolvedAt);
+  if (body.status === "resolved" && affectedRows.length > 0) {
+    await reconcileSiteRuntimeAfterIncidentResolution(
+      c.env.DB,
+      affectedRows.map((r) => r.site_id)
+    );
+  }
+  invalidatePublicStatusCache();
   return c.json({ ok: true, updatedCount });
 });
 
@@ -185,6 +273,9 @@ dashboardRoutes.post("/incidents/:id/notes", async (c) => {
     content,
     createdAt: new Date().toISOString(),
   });
+
+  // Reflejar inmediatamente la nota en el panel público de estado (`/status`)
+  invalidatePublicStatusCache();
 
   return c.json({ ok: true, note }, 201);
 });

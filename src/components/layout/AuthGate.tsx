@@ -24,15 +24,23 @@ import { Button, Card, TextInput } from "../ui/primitives";
 
 interface AuthGateProps {
   errorMessage: string | null;
-  onSubmitKey: (apiKey: string) => void;
+  onSubmitKey: (apiKey: string, remember: boolean) => void | Promise<void>;
 }
 
 export function AuthGate({ errorMessage, onSubmitKey }: AuthGateProps) {
   const [apiKeyInput, setApiKeyInput] = useState(() => getSavedApiKey());
+  const [remember, setRemember] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    onSubmitKey(apiKeyInput);
+    if (!apiKeyInput.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await onSubmitKey(apiKeyInput, remember);
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -47,7 +55,7 @@ export function AuthGate({ errorMessage, onSubmitKey }: AuthGateProps) {
         </div>
 
         <Card className="p-5">
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
             {errorMessage && (
               <div className="flex items-start gap-2 rounded-lg bg-crit/10 px-3 py-2.5 text-xs text-crit">
                 <AlertCircle className="mt-px h-3.5 w-3.5 shrink-0" />
@@ -74,16 +82,30 @@ export function AuthGate({ errorMessage, onSubmitKey }: AuthGateProps) {
               </div>
             </div>
 
-            <Button type="submit" variant="primary" className="h-9 w-full" disabled={!apiKeyInput}>
-              Continuar
+            <label className="flex cursor-pointer items-center gap-2.5 select-none text-xs text-ink-2">
+              <input
+                type="checkbox"
+                checked={remember}
+                onChange={(e) => setRemember(e.target.checked)}
+                className="h-3.5 w-3.5 rounded border-line-strong bg-inset accent-[var(--signal-mint)]"
+              />
+              <span>Mantener sesión iniciada (máx. 7 días)</span>
+            </label>
+
+            <Button
+              type="submit"
+              variant="primary"
+              className="h-9 w-full"
+              disabled={!apiKeyInput.trim() || submitting}
+            >
+              {submitting ? "Verificando…" : "Continuar"}
               <ArrowRight className="h-3.5 w-3.5" />
             </Button>
           </form>
         </Card>
 
         <p className="mt-5 text-center text-xs leading-relaxed text-ink-3">
-          En producción se recomienda Cloudflare Access (Zero Trust) para autenticar con tu
-          correo sin necesidad de claves.
+          Tu sesión se protege con una cookie cifrada HttpOnly que caduca automáticamente en 7 días.
         </p>
       </div>
     </div>

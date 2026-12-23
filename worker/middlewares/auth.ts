@@ -27,6 +27,11 @@ import type { Context, Next } from "hono";
 import { SECURITY_LIMITS } from "../constants/security";
 import { verifyCloudflareAccessJwt } from "../security/cf-access-jwt";
 import { timingSafeEqualStrings } from "../security/crypto";
+import {
+  extractCookie,
+  SESSION_COOKIE_NAME,
+  verifySessionToken,
+} from "../security/session";
 import type { AuthContext, Env } from "../types";
 import { checkRateLimit } from "./rate-limit";
 
@@ -59,9 +64,19 @@ export async function requireDashboardAuth(
     }
   }
 
-  // 2. Clave privada Bearer o X-Dashboard-Key (comparación en tiempo constante)
+  // 2. Cookie de sesión firmada HttpOnly (máximo 7 días, 0 lecturas en D1)
   const configuredApiKey = env.DASHBOARD_API_KEY?.trim();
   if (configuredApiKey) {
+    const sessionToken = extractCookie(c.req.header("Cookie"), SESSION_COOKIE_NAME);
+    if (sessionToken) {
+      const session = await verifySessionToken(configuredApiKey, sessionToken);
+      if (session.valid && session.user) {
+        c.set("auth", { mode: "session", user: session.user });
+        return next();
+      }
+    }
+
+    // 3. Clave privada Bearer o X-Dashboard-Key (comparación en tiempo constante)
     const authHeader = c.req.header("Authorization") ?? "";
     const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
     const keyHeader = c.req.header("X-Dashboard-Key")?.trim() ?? "";

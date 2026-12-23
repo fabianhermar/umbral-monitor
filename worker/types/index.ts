@@ -46,7 +46,7 @@ export type SiteOperationalStatus =
   | "unknown";
 
 export interface AuthContext {
-  mode: "cloudflare-access" | "api-key" | "development" | "demo";
+  mode: "cloudflare-access" | "session" | "api-key" | "development" | "demo";
   user: string;
 }
 

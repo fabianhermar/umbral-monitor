@@ -100,6 +100,58 @@ export function fetchOverview(): Promise<OverviewResponse> {
   return apiFetch<OverviewResponse>("/api/dashboard/overview");
 }
 
+export async function loginDashboardSession(
+  apiKey: string,
+  remember = true
+): Promise<{ ok: boolean; user: string; expiresAt: string | null }> {
+  const res = await fetch("/api/dashboard/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
+    body: JSON.stringify({ apiKey: apiKey.trim(), remember }),
+  });
+
+  const body = (await res.json().catch(() => ({}))) as {
+    ok?: boolean;
+    user?: string;
+    expiresAt?: string | null;
+    error?: string;
+  };
+
+  if (res.status === 401) {
+    throw new UnauthorizedError(body.error ?? "Clave de acceso incorrecta.");
+  }
+  if (res.status === 403) {
+    throw new UnauthorizedError(
+      body.error ??
+        "Solicitud bloqueada (HTTP 403) por Cloudflare WAF o Access antes de llegar al Worker. Revisa Security → Events en tu panel de Cloudflare."
+    );
+  }
+  if (!res.ok) {
+    throw new Error(body.error ?? `Error HTTP ${res.status}`);
+  }
+
+  // La sesión ahora vive en la cookie HttpOnly firmada; limpiar cualquier clave previa en sessionStorage
+  clearSavedApiKey();
+  return {
+    ok: Boolean(body.ok),
+    user: body.user ?? "admin",
+    expiresAt: body.expiresAt ?? null,
+  };
+}
+
+export async function logoutDashboardSession(): Promise<void> {
+  clearSavedApiKey();
+  try {
+    await fetch("/api/dashboard/auth/logout", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  } catch {
+    // Ignorar errores de red al cerrar sesión
+  }
+}
+
 export function fetchIncidents(
   filters: IncidentFilters & { siteId?: string }
 ): Promise<{ incidents: IncidentItem[] }> {

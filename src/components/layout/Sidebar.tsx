@@ -49,7 +49,7 @@ interface SidebarProps {
   activeVisitorsCount?: number;
   resScore?: number | null;
   healthStatus: "healthy" | "warning" | "critical";
-  authMode?: "cloudflare-access" | "api-key" | "development" | "demo";
+  authMode?: "cloudflare-access" | "session" | "api-key" | "development" | "demo";
   theme: ThemeMode;
   onToggleTheme: () => void;
   onOpenSetup: () => void;
@@ -72,6 +72,7 @@ const NAV_ITEMS: ReadonlyArray<{ id: NavSection; label: string; icon: IconCompon
 const ENV_LABEL: Record<string, { label: string; tone: "accent" | "neutral" | "info" }> = {
   demo: { label: "Demo", tone: "accent" },
   development: { label: "Local", tone: "info" },
+  session: { label: "Prod", tone: "neutral" },
   "api-key": { label: "Prod", tone: "neutral" },
   "cloudflare-access": { label: "Prod", tone: "neutral" },
 };
@@ -273,7 +274,7 @@ export function Sidebar({
             label={theme === "obsidian" ? "Tema claro" : "Tema oscuro"}
             onClick={onToggleTheme}
           />
-          {authMode === "api-key" && (
+          {(authMode === "session" || authMode === "api-key") && (
             <SidebarRow icon={LogOut} label="Cerrar sesión" onClick={onLogout} tone="danger" />
           )}
         </div>

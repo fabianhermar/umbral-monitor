@@ -130,6 +130,75 @@ describe("Worker API — Cabeceras Defensivas, Autenticación y Fuerza Bruta", (
     }
     expect(lastStatus).toBe(429);
   });
+
+  it("emite cookie HttpOnly firmada (máx. 7 días) en /auth/login, autentica rutas privadas y revoca en /auth/logout", async () => {
+    const env = makeProdEnv();
+
+    // 1. Login con clave incorrecta -> 401
+    const badLogin = await worker.fetch(
+      new Request("https://umbral.ejemplo.com/api/dashboard/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.88" },
+        body: JSON.stringify({ apiKey: "clave_incorrecta", remember: true }),
+      }),
+      env,
+      mockExecutionCtx
+    );
+    expect(badLogin.status).toBe(401);
+
+    // 2. Login con clave correcta -> 200 + Set-Cookie HttpOnly; Secure; SameSite=Strict; Max-Age=604800
+    const okLogin = await worker.fetch(
+      new Request("https://umbral.ejemplo.com/api/dashboard/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "cf-connecting-ip": "198.51.100.88" },
+        body: JSON.stringify({ apiKey: env.DASHBOARD_API_KEY, remember: true }),
+      }),
+      env,
+      mockExecutionCtx
+    );
+    expect(okLogin.status).toBe(200);
+    const setCookie = okLogin.headers.get("set-cookie") ?? "";
+    expect(setCookie).toContain("umbral_session=");
+    expect(setCookie).toContain("HttpOnly");
+    expect(setCookie).toContain("Secure");
+    expect(setCookie).toContain("SameSite=Strict");
+    expect(setCookie).toContain("Max-Age=604800");
+
+    // 3. Acceder a /api/dashboard/overview usando únicamente la cookie (sin X-Dashboard-Key)
+    const cookiePair = setCookie.split(";")[0];
+    const authedOverview = await worker.fetch(
+      new Request("https://umbral.ejemplo.com/api/dashboard/overview", {
+        headers: { Cookie: cookiePair },
+      }),
+      env,
+      mockExecutionCtx
+    );
+    expect(authedOverview.status).toBe(200);
+    const ov = (await authedOverview.json()) as { auth: { mode: string } };
+    expect(ov.auth.mode).toBe("session");
+
+    // 4. Cookie alterada -> 401
+    const tampered = await worker.fetch(
+      new Request("https://umbral.ejemplo.com/api/dashboard/overview", {
+        headers: { Cookie: `${cookiePair}tampered` },
+      }),
+      env,
+      mockExecutionCtx
+    );
+    expect(tampered.status).toBe(401);
+
+    // 5. Logout limpia la cookie (Max-Age=0)
+    const logoutRes = await worker.fetch(
+      new Request("https://umbral.ejemplo.com/api/dashboard/auth/logout", {
+        method: "POST",
+        headers: { Cookie: cookiePair },
+      }),
+      env,
+      mockExecutionCtx
+    );
+    expect(logoutRes.status).toBe(200);
+    expect(logoutRes.headers.get("set-cookie")).toContain("Max-Age=0");
+  });
 });
 
 describe("Integración de punta a punta: SDK Vercel -> Worker /api/ingest", () => {
